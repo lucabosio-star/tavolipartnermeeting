@@ -21,7 +21,7 @@ interface GuestRow {
   id: number; first_name: string; last_name: string; company: string; department: string; group_key: string; gender: string;
   facilitator_table_id: number | null; consent_at: string | null; device_token: string | null; locale: string | null;
   quiz_question_ids: string | null; answers: string | null; vector: string | null; archetype: string | null;
-  table_id: number | null; assigned_at: string | null; assigned_by: string | null; created_at: string; invite_token: string | null;
+  table_id: number | null; assigned_at: string | null; assigned_by: string | null; created_at: string; invite_token: string | null; together_id: number | null;
 }
 interface TableRow { id: number; name: string; capacity: number; seed_vector: string | null }
 
@@ -34,7 +34,10 @@ async function getSettings(db: D1Database): Promise<Record<string, string>> {
 }
 
 async function weightsFrom(db: D1Database, settings: Record<string, string>): Promise<Weights> {
-  const { results } = await db.prepare('SELECT gender FROM guests').all<{ gender: string }>();
+  const [{ results }, pend] = await Promise.all([
+    db.prepare('SELECT gender FROM guests').all<{ gender: string }>(),
+    db.prepare('SELECT together_id, COUNT(*) AS n FROM guests WHERE together_id IS NOT NULL AND table_id IS NULL GROUP BY together_id').all<{ together_id: number; n: number }>(),
+  ]);
   return {
     ...DEFAULT_WEIGHTS,
     maxSameGroup: Math.max(1, Number(settings.max_same_group) || 2),
@@ -42,6 +45,7 @@ async function weightsFrom(db: D1Database, settings: Record<string, string>): Pr
     genderShare: genderShares(results.map(r => r.gender)),
     minExternal: Math.max(0, Number(settings.min_external) || 0),
     buddies: settings.buddies !== '0',
+    togetherPending: Object.fromEntries(pend.results.map(r => [r.together_id, r.n])),
   };
 }
 /** Interno = Danfoss (il gruppo calcolato all'import inizia con "danfoss"). */
@@ -71,13 +75,13 @@ async function log(db: D1Database, kind: string, guestId: number | null, detail?
 async function loadTableStates(db: D1Database): Promise<{ rows: TableRow[]; states: TableState[] }> {
   const [t, g] = await db.batch([
     db.prepare('SELECT id, name, capacity, seed_vector FROM tables ORDER BY id'),
-    db.prepare('SELECT table_id, vector, group_key, gender FROM guests WHERE table_id IS NOT NULL'),
+    db.prepare('SELECT table_id, vector, group_key, gender, together_id FROM guests WHERE table_id IS NOT NULL'),
   ]);
   const rows = t.results as unknown as TableRow[];
   const states: TableState[] = rows.map(r => ({ id: r.id, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null), occupants: [] }));
   const byId = new Map(states.map(s => [s.id, s]));
-  for (const o of g.results as unknown as { table_id: number; vector: string | null; group_key: string; gender: string }[]) {
-    byId.get(o.table_id)?.occupants.push({ vector: parseJson<number[] | null>(o.vector, null), group: o.group_key, gender: o.gender, internal: isInternal(o.group_key) });
+  for (const o of g.results as unknown as { table_id: number; vector: string | null; group_key: string; gender: string; together_id: number | null }[]) {
+    byId.get(o.table_id)?.occupants.push({ vector: parseJson<number[] | null>(o.vector, null), group: o.group_key, gender: o.gender, internal: isInternal(o.group_key), together: o.together_id });
   }
   return { rows, states };
 }
@@ -237,6 +241,8 @@ async function repairBuddies(db: D1Database, selfId: number, groupKey: string, w
     const members = (await db.prepare('SELECT id, table_id FROM guests WHERE group_key = ? AND table_id IS NOT NULL').bind(groupKey).all<{ id: number; table_id: number }>()).results;
     const me = members.find(m => m.id === selfId);
     if (!me) return;
+    const meRow = await db.prepare('SELECT together_id FROM guests WHERE id = ?').bind(selfId).first<{ together_id: number | null }>();
+    if (meRow?.together_id != null) return;                                // la regola "stesso tavolo" prevale: non mi muovo
     const byTable = new Map<number, number[]>();
     for (const m of members) byTable.set(m.table_id, [...(byTable.get(m.table_id) || []), m.id]);
     if ((byTable.get(me.table_id)?.length ?? 0) >= 2) return;            // non sono solo: tutto bene
@@ -244,6 +250,13 @@ async function repairBuddies(db: D1Database, selfId: number, groupKey: string, w
     let moved = false;
     if (otherAlone.length) {
       for (const tid of otherAlone) if (await tryMove(selfId, me.table_id, tid)) { moved = true; break; }
+      if (!moved) {
+        // Il tavolo del collega è pieno: come ultima risorsa porto lui da me, ma solo se gli è stato assegnato
+        // da meno di un minuto (sta ancora guardando lo schermo, non è ancora andato a sedersi).
+        const recent = (await db.prepare(`SELECT id, table_id FROM guests WHERE group_key = ? AND table_id IS NOT NULL AND id <> ? AND together_id IS NULL
+          AND facilitator_table_id IS NULL AND assigned_at >= datetime('now', '-60 seconds')`).bind(groupKey, selfId).all<{ id: number; table_id: number }>()).results;
+        for (const o of recent) if (otherAlone.includes(o.table_id) && await tryMove(o.id, o.table_id, me.table_id)) { moved = true; break; }
+      }
     } else {
       const unassigned = await db.prepare('SELECT COUNT(*) AS n FROM guests WHERE group_key = ? AND table_id IS NULL').bind(groupKey).first<{ n: number }>();
       if ((unassigned?.n ?? 0) > 0) return;                                 // arriverà un collega: lo aspetto al mio tavolo
@@ -305,25 +318,43 @@ app.post('/api/quiz/submit', async c => {
   //     Per gli esterni l'UPDATE pretende anche che il numero di colleghi già seduti non sia cambiato
   //     da quando ho letto lo stato: se un collega si è seduto nel frattempo, rileggo e decido di nuovo
   //     (così lo raggiungo invece di aprire una coppia separata). Nessun lock, solo concorrenza ottimistica.
-  const buddyMode = !isInternal(g.group_key) && !!g.group_key && w.buddies;
-  for (let attempt = 0; attempt < 10; attempt++) {
+  const buddyMode = !isInternal(g.group_key) && !!g.group_key && w.buddies && g.together_id == null;
+  for (let attempt = 0; attempt < 12; attempt++) {
     if (attempt > 0) await new Promise(r => setTimeout(r, 30 + Math.random() * 120));
     const { states } = await loadTableStates(db);
     const internal = isInternal(g.group_key);
     // Esterni ancora da assegnare per azienda (me escluso): serve a riservare i posti ai colleghi in arrivo.
-    const rem = await db.prepare(`SELECT group_key, COUNT(*) AS n FROM guests WHERE table_id IS NULL AND id <> ? AND group_key <> '' AND group_key NOT LIKE 'danfoss%' GROUP BY group_key`).bind(g.id).all<{ group_key: string; n: number }>();
+    const rem = await db.prepare(`SELECT group_key, COUNT(*) AS n FROM guests WHERE table_id IS NULL AND id <> ? AND group_key <> '' AND group_key NOT LIKE 'danfoss%' AND together_id IS NULL GROUP BY group_key`).bind(g.id).all<{ group_key: string; n: number }>();
     w.remainingByGroup = Object.fromEntries(rem.results.map(r => [r.group_key, r.n]));
-    const remaining = internal ? undefined : (w.remainingByGroup[g.group_key] ?? 0);
-    const ranked = rankTables(states, { vector, group: g.group_key, gender: g.gender, internal, remaining }, w);
+    const remaining = internal || g.together_id != null ? undefined : (w.remainingByGroup[g.group_key] ?? 0);
+    const together = g.together_id;
+    const togetherRemaining = together != null ? Math.max(0, (w.togetherPending?.[together] ?? 1) - 1) : undefined;
+    const ranked = rankTables(states, { vector, group: g.group_key, gender: g.gender, internal, remaining, together, togetherRemaining }, w);
     if (!ranked.length) break;
     const seatedColleagues = buddyMode ? states.reduce((n, t) => n + t.occupants.filter(o => o.group === g.group_key).length, 0) : -1;
-    for (const tid of ranked.slice(0, buddyMode ? 1 : 3)) {
+    const seatedMates = together != null ? states.reduce((n, t) => n + t.occupants.filter(o => o.together === together).length, 0) : -1;
+    // Negli ultimi tentativi le riserve vengono ignorate: meglio un posto "imperfetto" che nessun posto.
+    const strict = attempt < 8 ? 1 : 0;
+    const minExtForMe = internal && strict ? w.minExternal : 0;
+    for (const tid of ranked.slice(0, (buddyMode || together != null) && strict ? 1 : 3)) {
+      // Capienza "effettiva" calcolata nello stesso statement: posti occupati + posti riservati
+      //   a) ai membri non ancora seduti dei gruppi "stesso tavolo" già presenti (non il mio gruppo),
+      //   b) al collega in arrivo di ogni azienda esterna che ha qui una sola persona (non la mia azienda),
+      //   c) per un interno, agli esterni che mancano al minimo per tavolo.
+      // Così due richieste simultanee non possono mai rubarsi i posti riservati.
       const r = await db.prepare(
         `UPDATE guests SET answers=?1, vector=?2, archetype=?3, table_id=?4, assigned_at=datetime('now'), assigned_by='quiz'
          WHERE id=?5 AND table_id IS NULL AND vector IS NULL
-           AND (SELECT COUNT(*) FROM guests WHERE table_id=?4) < (SELECT capacity FROM tables WHERE id=?4)
-           AND (?7 < 0 OR (SELECT COUNT(*) FROM guests WHERE group_key=?6 AND table_id IS NOT NULL AND id<>?5) = ?7)`)
-        .bind(ansJson, vecJson, arch, tid, g.id, g.group_key, seatedColleagues).run();
+           AND (SELECT COUNT(*) FROM guests WHERE table_id=?4)
+               + (CASE WHEN ?11 = 1 THEN (SELECT COUNT(*) FROM guests u WHERE u.table_id IS NULL AND u.id<>?5 AND u.together_id IS NOT NULL
+                    AND u.together_id <> ?8 AND u.together_id IN (SELECT together_id FROM guests WHERE table_id=?4 AND together_id IS NOT NULL)) ELSE 0 END)
+               + (CASE WHEN ?11 = 1 AND ?12 = 1 THEN (SELECT COUNT(*) FROM (SELECT g2.group_key AS gk FROM guests g2 WHERE g2.table_id=?4 AND g2.together_id IS NULL AND g2.group_key<>'' AND g2.group_key NOT LIKE 'danfoss%' AND g2.group_key<>?6 GROUP BY g2.group_key HAVING COUNT(*)=1) s
+                    WHERE EXISTS (SELECT 1 FROM guests u WHERE u.group_key=s.gk AND u.table_id IS NULL AND u.together_id IS NULL AND u.id<>?5)) ELSE 0 END)
+               + MAX(0, ?10 - (SELECT COUNT(*) FROM guests WHERE table_id=?4 AND group_key NOT LIKE 'danfoss%'))
+             < (SELECT capacity FROM tables WHERE id=?4)
+           AND (?7 < 0 OR (SELECT COUNT(*) FROM guests WHERE group_key=?6 AND table_id IS NOT NULL AND id<>?5) = ?7)
+           AND (?9 < 0 OR (SELECT COUNT(*) FROM guests WHERE together_id=?8 AND table_id IS NOT NULL AND id<>?5) = ?9)`)
+        .bind(ansJson, vecJson, arch, tid, g.id, g.group_key, seatedColleagues, together ?? 0, seatedMates, minExtForMe, strict, w.buddies ? 1 : 0).run();
       if (r.meta.changes === 1) {
         await log(db, 'assign', g.id, { table: tid, by: 'quiz', attempt, vector });
         if (!internal) await repairBuddies(db, g.id, g.group_key, w);
@@ -333,6 +364,16 @@ app.post('/api/quiz/submit', async c => {
       const cur = await db.prepare('SELECT * FROM guests WHERE id = ?').bind(g.id).first<GuestRow>();
       if (cur?.vector) return respond(cur);
     }
+  }
+  // Ultima spiaggia: qualunque tavolo con un posto libero, senza regole (succede solo con tutti i tavoli quasi pieni).
+  for (const t of tablesAll.results.sort((a, b) => a.id - b.id)) {
+    const r = await db.prepare(
+      `UPDATE guests SET answers=?1, vector=?2, archetype=?3, table_id=?4, assigned_at=datetime('now'), assigned_by='quiz'
+       WHERE id=?5 AND table_id IS NULL AND vector IS NULL
+         AND (SELECT COUNT(*) FROM guests WHERE table_id=?4) < (SELECT capacity FROM tables WHERE id=?4)`).bind(ansJson, vecJson, arch, t.id, g.id).run();
+    if (r.meta.changes === 1) { await log(db, 'assign', g.id, { table: t.id, by: 'quiz-fallback', vector }); return respond((await db.prepare('SELECT * FROM guests WHERE id = ?').bind(g.id).first<GuestRow>())!); }
+    const cur = await db.prepare('SELECT * FROM guests WHERE id = ?').bind(g.id).first<GuestRow>();
+    if (cur?.vector) return respond(cur);
   }
   // Nessun posto libero: salviamo comunque il risultato, l'admin vedrà la persona "in attesa".
   await db.prepare('UPDATE guests SET answers=?, vector=?, archetype=? WHERE id=? AND vector IS NULL').bind(ansJson, vecJson, arch, g.id).run();
@@ -375,13 +416,15 @@ admin.get('/state', async c => {
     id: x.id, firstName: x.first_name, lastName: x.last_name, company: x.company, department: x.department, groupKey: x.group_key, gender: x.gender, internal: isInternal(x.group_key),
     facilitatorTableId: x.facilitator_table_id, consent: !!x.consent_at, started: !!x.quiz_question_ids, done: !!x.vector,
     vector: parseJson<number[] | null>(x.vector, null), archetype: x.archetype ? describeArchetype(x.archetype, 'it').name : null,
-    tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token,
+    tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token, togetherId: x.together_id,
   }));
+  const groups = await db.prepare('SELECT id, name FROM together_groups ORDER BY id').all<{ id: number; name: string }>();
   return c.json({
     settings: s,
     tables: t.results.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) })),
     guests,
     dimensions: DIMENSIONS.map(d => ({ key: d.key, low: d.low.it, high: d.high.it })),
+    together: groups.results.map(gr => ({ id: gr.id, name: gr.name, members: guests.filter(x => x.togetherId === gr.id).map(x => x.id) })),
     stats: { guests: guests.length, consented: guests.filter(x => x.consent).length, done: guests.filter(x => x.done).length,
              seated: guests.filter(x => x.tableId != null).length, waiting: guests.filter(x => x.done && x.tableId == null).length,
              genders: Object.fromEntries(['M', 'F', ''].map(k => [k || 'nd', guests.filter(x => x.gender === k).length])) },
@@ -630,9 +673,9 @@ admin.post('/rebalance', async c => {
   const g = await db.prepare('SELECT * FROM guests WHERE vector IS NOT NULL').all<GuestRow>();
   const tables = t.results.map(r => ({ id: r.id, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) }));
   const fixed = g.results.filter(x => x.facilitator_table_id != null && x.table_id != null)
-    .map(x => ({ guestId: x.id, tableId: x.table_id!, vector: parseJson<number[] | null>(x.vector, null), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key) }));
+    .map(x => ({ guestId: x.id, tableId: x.table_id!, vector: parseJson<number[] | null>(x.vector, null), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key), together: x.together_id }));
   const movable = g.results.filter(x => !(x.facilitator_table_id != null && x.table_id != null))
-    .map(x => ({ guestId: x.id, vector: parseJson<number[]>(x.vector, []), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key) }));
+    .map(x => ({ guestId: x.id, vector: parseJson<number[]>(x.vector, []), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key), together: x.together_id }));
   const plan = rebalance(tables, fixed, movable, await weightsFrom(db, s));
   const stmts = movable.map(m => plan.has(m.guestId)
     ? db.prepare("UPDATE guests SET table_id=?, assigned_at=datetime('now'), assigned_by='rebalance' WHERE id=?").bind(plan.get(m.guestId), m.guestId)
@@ -645,11 +688,11 @@ admin.post('/rebalance', async c => {
 admin.get('/export.csv', async c => {
   const g = await c.env.DB.prepare(`SELECT g.*, t.name AS table_name FROM guests g LEFT JOIN tables t ON t.id = g.table_id ORDER BY g.table_id, g.last_name`).all<GuestRow & { table_name: string | null }>();
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['tavolo', 'nome_tavolo', 'cognome', 'nome', 'azienda', 'dipartimento', 'genere', 'facilitatore_di', 'archetipo', ...DIM_KEYS, 'assegnato_il', 'assegnato_da'];
+  const head = ['tavolo', 'nome_tavolo', 'cognome', 'nome', 'azienda', 'dipartimento', 'genere', 'facilitatore_di', 'gruppo_stesso_tavolo', 'archetipo', ...DIM_KEYS, 'assegnato_il', 'assegnato_da'];
   const lines = [head.join(';')];
   for (const x of g.results) {
     const v = parseJson<number[]>(x.vector, []);
-    lines.push([x.table_id, x.table_name, x.last_name, x.first_name, x.company, x.department, x.gender, x.facilitator_table_id,
+    lines.push([x.table_id, x.table_name, x.last_name, x.first_name, x.company, x.department, x.gender, x.facilitator_table_id, x.together_id,
       x.archetype ? describeArchetype(x.archetype, 'it').name : '', ...DIM_KEYS.map((_, i) => v[i]), x.assigned_at, x.assigned_by].map(esc).join(';'));
   }
   return new Response('﻿' + lines.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="tavoli.csv"' } });
@@ -658,6 +701,42 @@ admin.get('/export.csv', async c => {
 admin.get('/events', async c => {
   const { results } = await c.env.DB.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 200').all();
   return c.json(results);
+});
+
+// ---- Gruppi "stesso tavolo"
+admin.post('/together', async c => {
+  const b = await c.req.json<{ name?: string }>().catch(() => ({} as any));
+  const r = await c.env.DB.prepare('INSERT INTO together_groups (name) VALUES (?)').bind(String(b.name ?? '').slice(0, 60)).run();
+  return c.json({ id: r.meta.last_row_id });
+});
+admin.patch('/together/:id', async c => {
+  const b = await c.req.json<{ name?: string }>().catch(() => ({} as any));
+  await c.env.DB.prepare('UPDATE together_groups SET name = ? WHERE id = ?').bind(String(b.name ?? '').slice(0, 60), Number(c.req.param('id'))).run();
+  return c.json({ ok: true });
+});
+admin.delete('/together/:id', async c => {
+  const id = Number(c.req.param('id'));
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE guests SET together_id = NULL WHERE together_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM together_groups WHERE id = ?').bind(id),
+  ]);
+  await log(c.env.DB, 'admin_together_delete', null, { id });
+  return c.json({ ok: true });
+});
+/** Aggiunge una persona al gruppo (una persona può stare in un solo gruppo). */
+admin.post('/together/:id/members', async c => {
+  const id = Number(c.req.param('id'));
+  const b = await c.req.json<{ guestId?: number }>().catch(() => ({} as any));
+  const gid = Number(b.guestId);
+  if (!(await c.env.DB.prepare('SELECT id FROM together_groups WHERE id = ?').bind(id).first())) return c.json({ error: 'not_found' }, 404);
+  const r = await c.env.DB.prepare('UPDATE guests SET together_id = ? WHERE id = ?').bind(id, gid).run();
+  if (r.meta.changes === 0) return c.json({ error: 'guest_not_found' }, 404);
+  await log(c.env.DB, 'admin_together_add', gid, { id });
+  return c.json({ ok: true });
+});
+admin.delete('/together/:id/members/:guestId', async c => {
+  await c.env.DB.prepare('UPDATE guests SET together_id = NULL WHERE id = ? AND together_id = ?').bind(Number(c.req.param('guestId')), Number(c.req.param('id'))).run();
+  return c.json({ ok: true });
 });
 
 /** Riazzera quiz e tavolo di TUTTI: lista invitati, facilitatori e tavoli restano. Tutti potranno rigiocare. */

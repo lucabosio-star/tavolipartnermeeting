@@ -9,6 +9,8 @@
  *     che servono ancora agli esterni; gli esterni sono attratti dai tavoli sotto il minimo
  *   + regola "nessun esterno da solo": i colleghi della stessa azienda esterna si siedono a coppie;
  *     chi resterebbe spaiato si unisce a una coppia e forma un trio (3 = trio, 5 = 2+3, 7 = 2+2+3)
+ *   + regola "stesso tavolo": gruppi definiti dall'admin; il primo che gioca sceglie il tavolo (con posto per
+ *     tutti), gli altri lo raggiungono; i posti per i membri mancanti restano riservati
  *   + leggera preferenza per i tavoli meno pieni
  * Il "gruppo" è l'azienda per gli esterni e il dipartimento per Danfoss; la penalità "stesso gruppo"
  * si applica solo agli interni, perché per gli esterni la coppia è voluta.
@@ -20,13 +22,16 @@ export interface TableState {
   id: number;
   capacity: number;
   seed: number[] | null;          // vettore del facilitatore
-  occupants: { vector: number[] | null; group: string; gender: string; internal: boolean }[];
+  occupants: { vector: number[] | null; group: string; gender: string; internal: boolean; together?: number | null }[];
 }
 
 export interface Candidate {
   vector: number[]; group: string; gender: string; internal: boolean;
   /** Solo esterni: colleghi della stessa azienda ancora da assegnare (escluso il candidato). */
   remaining?: number;
+  /** Gruppo "stesso tavolo" (regola admin) e membri del gruppo ancora da assegnare (escluso il candidato). */
+  together?: number | null;
+  togetherRemaining?: number;
 }
 
 export interface Weights {
@@ -38,11 +43,14 @@ export interface Weights {
   buddyPull: number;                    // sconto per un esterno verso il tavolo dove un collega è solo
   buddies: boolean;                     // regola "nessun esterno da solo" attiva
   remainingByGroup?: Record<string, number>; // esterni ancora da assegnare, per azienda (stato, fornito dal chiamante)
+  togetherPending?: Record<number, number>;  // membri ancora da assegnare per gruppo "stesso tavolo" (stato)
+  togetherPull: number;                      // sconto dominante verso il tavolo del proprio gruppo
 }
-export const DEFAULT_WEIGHTS: Weights = { maxSameGroup: 2, groupSoft: 1.5, groupHard: 12, fill: 4, gender: 3, genderShare: {}, minExternal: 2, externalPull: 3, buddyPull: 25, buddies: true };
+export const DEFAULT_WEIGHTS: Weights = { maxSameGroup: 2, groupSoft: 1.5, groupHard: 12, fill: 4, gender: 3, genderShare: {}, minExternal: 2, externalPull: 3, buddyPull: 25, buddies: true, togetherPull: 100 };
 
-const countGroup = (t: TableState, group: string) => (group ? t.occupants.filter(o => o.group === group).length : 0);
-const externalGroupsAt = (t: TableState) => { const c: Record<string, number> = {}; for (const o of t.occupants) if (!o.internal && o.group) c[o.group] = (c[o.group] || 0) + 1; return c; };
+// Chi è in un gruppo "stesso tavolo" siede con il suo gruppo: non conta per le coppie aziendali.
+const countGroup = (t: TableState, group: string) => (group ? t.occupants.filter(o => o.group === group && o.together == null).length : 0);
+const externalGroupsAt = (t: TableState) => { const c: Record<string, number> = {}; for (const o of t.occupants) if (!o.internal && o.group && o.together == null) c[o.group] = (c[o.group] || 0) + 1; return c; };
 const pairExistsElsewhere = (all: TableState[], group: string, except: TableState) => all.some(t => t !== except && countGroup(t, group) >= 2);
 
 /**
@@ -68,6 +76,14 @@ export function seatsNeededByOthers(t: TableState, exceptGroup: string, w: Weigh
 export function openPairs(t: TableState, exceptGroup = ''): number {
   return Object.entries(externalGroupsAt(t)).filter(([g, n]) => n === 1 && g !== exceptGroup).length;
 }
+const togetherAt = (t: TableState, id: number) => t.occupants.filter(o => o.together === id).length;
+/** Posti riservati ai membri mancanti dei gruppi "stesso tavolo" già presenti al tavolo (escluso il gruppo del candidato). */
+export function seatsReservedForTogether(t: TableState, w: Weights, exceptId: number | null = null): number {
+  if (!w.togetherPending) return 0;
+  const seen = new Set<number>(); let n = 0;
+  for (const o of t.occupants) if (o.together != null && o.together !== exceptId && !seen.has(o.together)) { seen.add(o.together); n += w.togetherPending[o.together] ?? 0; }
+  return n;
+}
 /** Posti che un interno NON può occupare: servono agli esterni per il minimo o per i colleghi in arrivo. */
 export function seatsReservedForExternals(t: TableState, w: Weights, all: TableState[] = [t]): number {
   const ext = t.occupants.filter(o => !o.internal).length;
@@ -78,10 +94,17 @@ export function seatsReservedForExternals(t: TableState, w: Weights, all: TableS
 export function canSeat(t: TableState, c: Candidate, w: Weights, all: TableState[] = [t]): boolean {
   const free = t.capacity - t.occupants.length;
   if (free <= 0) return false;
-  if (c.internal) return free - 1 >= seatsReservedForExternals(t, w, all);
-  if (!w.buddies || !c.group) return true;
+  const tog = seatsReservedForTogether(t, w, c.together ?? null);
+  // Gruppo "stesso tavolo": se qualcuno del mio gruppo è già qui mi basta un posto; se apro io il tavolo
+  // per il gruppo, deve esserci posto per tutti quelli che mancano.
+  if (c.together != null) {
+    if (togetherAt(t, c.together) > 0) return true;
+    return free - 1 - (c.togetherRemaining ?? 0) >= tog + (c.internal ? seatsReservedForExternals(t, w, all) : seatsNeededByOthers(t, '', w, all));
+  }
+  if (c.internal) return free - 1 >= seatsReservedForExternals(t, w, all) + tog;
+  if (!w.buddies || !c.group) return free - 1 >= tog;
   const mine = countGroup(t, c.group);
-  const others = seatsNeededByOthers(t, c.group, w, all); // posti da lasciare ai colleghi delle altre aziende
+  const others = seatsNeededByOthers(t, c.group, w, all) + tog; // posti da lasciare ai colleghi delle altre aziende e ai gruppi
   const remaining = c.remaining ?? 0;
   const total = mine + 1 + remaining;                    // quanti saremo in tutto, della mia azienda
   if (mine === 1) return free - (total === 3 ? 2 : 1) >= others;      // raggiungo il collega (e, se siamo in tre, tengo il posto al terzo)
@@ -114,7 +137,8 @@ export function tableCost(t: TableState, c: Candidate, w: Weights): number {
   const same = countGroup(t, c.group);
   // Stesso gruppo: penalità solo per gli interni (dipartimenti Danfoss). Per gli esterni vale la regola dei compagni.
   let groupPenalty = 0;
-  if (c.internal || !w.buddies) groupPenalty = same < w.maxSameGroup ? same * w.groupSoft : w.groupHard + (same - w.maxSameGroup) * w.groupHard;
+  if (c.together != null) groupPenalty = 0;                                 // il gruppo "stesso tavolo" decide: niente logica coppie
+  else if (c.internal || !w.buddies) groupPenalty = same < w.maxSameGroup ? same * w.groupSoft : w.groupHard + (same - w.maxSameGroup) * w.groupHard;
   else if (same === 1) groupPenalty = -w.buddyPull;                   // il collega è solo: lo raggiungo
   else if (same >= 2) groupPenalty = (same - 1) * w.groupSoft;         // trio ammesso, ma preferisco la coppia più piccola
   const fill = (t.occupants.length / Math.max(1, t.capacity)) * w.fill;
@@ -131,14 +155,21 @@ export function tableCost(t: TableState, c: Candidate, w: Weights): number {
   // Esterni: attratti dai tavoli che non hanno ancora raggiunto il minimo.
   let externalBonus = 0;
   if (!c.internal && seatsReservedForExternals(t, w) > 0) externalBonus = -w.externalPull;
-  return dist + groupPenalty + fill + genderPenalty + externalBonus;
+  // Gruppo "stesso tavolo": il tavolo dove siede già un membro vince su tutto.
+  const togetherBonus = c.together != null && togetherAt(t, c.together) > 0 ? -w.togetherPull : 0;
+  return dist + groupPenalty + fill + genderPenalty + externalBonus + togetherBonus;
 }
 
 /** Tavoli ordinati dal migliore al peggiore (solo quelli con posti liberi). */
 export function rankTables(tables: TableState[], c: Candidate, w: Weights, rnd: () => number = Math.random): number[] {
   let free = tables.filter(t => canSeat(t, c, w, tables));
+  // Gruppo "stesso tavolo" già aperto: solo quel tavolo (se ha posto).
+  if (c.together != null) {
+    const mates = tables.filter(t => togetherAt(t, c.together!) > 0 && t.occupants.length < t.capacity);
+    if (mates.length) return mates.map(t => t.id);
+  }
   // Ultimo della sua azienda e i colleghi sono già seduti: non deve restare solo, va da loro.
-  if (!c.internal && w.buddies && c.group && (c.remaining ?? 0) === 0 && groupSeatedSomewhere(tables, c.group)) {
+  if (!c.internal && w.buddies && c.group && c.together == null && (c.remaining ?? 0) === 0 && groupSeatedSomewhere(tables, c.group)) {
     const withMates = free.filter(t => countGroup(t, c.group) > 0);
     if (withMates.length) free = withMates;
   }
@@ -156,8 +187,8 @@ export function rankTables(tables: TableState[], c: Candidate, w: Weights, rnd: 
  */
 export function rebalance(
   tables: { id: number; capacity: number; seed: number[] | null }[],
-  fixed: { guestId: number; tableId: number; vector: number[] | null; group: string; gender: string; internal: boolean }[],
-  movable: { guestId: number; vector: number[]; group: string; gender: string; internal: boolean }[],
+  fixed: { guestId: number; tableId: number; vector: number[] | null; group: string; gender: string; internal: boolean; together?: number | null }[],
+  movable: { guestId: number; vector: number[]; group: string; gender: string; internal: boolean; together?: number | null }[],
   w: Weights,
   rounds = 30,
 ): Map<number, number> {
@@ -166,25 +197,31 @@ export function rebalance(
   for (let r = 0; r < rounds; r++) {
     const state: TableState[] = tables.map(t => ({ id: t.id, capacity: t.capacity, seed: t.seed, occupants: [] }));
     const byId = new Map(state.map(t => [t.id, t]));
-    for (const f of fixed) byId.get(f.tableId)?.occupants.push({ vector: f.vector, group: f.group, gender: f.gender, internal: f.internal });
+    for (const f of fixed) byId.get(f.tableId)?.occupants.push({ vector: f.vector, group: f.group, gender: f.gender, internal: f.internal, together: f.together ?? null });
     // Esterni prima, azienda per azienda (ordine delle aziende casuale), così le coppie si formano in sequenza.
     const shuffled = [...movable].sort(() => Math.random() - 0.5);
     const groupOrder = new Map<string, number>();
     for (const m of shuffled) if (!m.internal && !groupOrder.has(m.group)) groupOrder.set(m.group, groupOrder.size);
-    const order = shuffled.sort((a, b) => Number(a.internal) - Number(b.internal) || (groupOrder.get(a.group) ?? 0) - (groupOrder.get(b.group) ?? 0));
+    // Prima i gruppi "stesso tavolo" (membri consecutivi), poi gli esterni azienda per azienda, poi gli interni.
+    const order = shuffled.sort((a, b) =>
+      Number(a.together == null) - Number(b.together == null) || ((a.together ?? 0) - (b.together ?? 0)) ||
+      Number(a.internal) - Number(b.internal) || (groupOrder.get(a.group) ?? 0) - (groupOrder.get(b.group) ?? 0));
     const left: Record<string, number> = {};
-    for (const m of order) if (!m.internal) left[m.group] = (left[m.group] || 0) + 1;
-    const wr: Weights = { ...w, remainingByGroup: left };
+    for (const m of order) if (!m.internal && m.together == null) left[m.group] = (left[m.group] || 0) + 1;
+    const pending: Record<number, number> = {};
+    for (const m of order) if (m.together != null) pending[m.together] = (pending[m.together] || 0) + 1;
+    const wr: Weights = { ...w, remainingByGroup: left, togetherPending: pending };
     const result = new Map<number, number>();
     let total = 0;
     for (const m of order) {
-      if (!m.internal) left[m.group]--;
-      const cand: Candidate = { ...m, remaining: m.internal ? undefined : left[m.group] };
+      if (!m.internal && m.together == null) left[m.group]--;
+      if (m.together != null) pending[m.together]--;
+      const cand: Candidate = { ...m, remaining: m.internal || m.together != null ? undefined : left[m.group], togetherRemaining: m.together != null ? pending[m.together] : undefined };
       const ranked = rankTables(state, cand, wr);
       if (!ranked.length) { total = Infinity; break; }
       const t = byId.get(ranked[0])!;
       total += tableCost(t, cand, wr);
-      t.occupants.push({ vector: m.vector, group: m.group, gender: m.gender, internal: m.internal });
+      t.occupants.push({ vector: m.vector, group: m.group, gender: m.gender, internal: m.internal, together: m.together ?? null });
       result.set(m.guestId, t.id);
     }
     if (total < bestCost) { bestCost = total; best = result; }

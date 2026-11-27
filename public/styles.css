@@ -151,3 +151,10 @@ body.board { background: #fff; }
 .sugg-item:hover { background: var(--g4); color: var(--red); }
 .facname { font-size: 13px; }
 .facell { min-width: 240px; }
+
+/* gruppi "stesso tavolo" */
+.tog { border-top: 1px solid var(--g3); padding: 12px 0; }
+.tog .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.tog .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border: 1px solid var(--g2); border-radius: 999px; padding: 4px 10px; }
+.tog .chip button { border: 0; background: none; cursor: pointer; color: var(--g1); font-size: 12px; padding: 0 2px; }
+.tog .chip button:hover { color: var(--red); }
