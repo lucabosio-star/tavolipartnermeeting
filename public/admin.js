@@ -76,8 +76,8 @@
         const extWarn = minExt > 0 && list.length > 0 && nExt < minExt;
         return `<div class="tcard"><h3><span>${t.id} · ${esc(t.name)}</span><span class="cap ${full ? 'full' : ''}" title="${nM} uomini, ${nF} donne, ${nExt} di aziende esterne">${list.length}/${t.capacity} <small>(${nM}M ${nF}F · <span class="${extWarn ? 'warn' : ''}">${nExt} est.</span>)</small></span></h3>
           ${t.seed ? `<div class="muted" style="font-size:11px;margin-bottom:4px">Profilo: ${dimLbl(t.seed)}</div>` : '<div class="muted" style="font-size:11px;margin-bottom:4px">Facilitatore non ancora giocato</div>'}
-          <ul>${list.map(g => { const alone = !g.internal && S.settings.buddies !== '0' && list.filter(x => x.groupKey === g.groupKey).length === 1; return `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}" title="${esc(g.archetype || '')}">
-              <span class="person" data-person="${g.id}">${g.facilitatorTableId === t.id ? '★ ' : ''}${esc(g.firstName)} ${esc(g.lastName)}</span>
+          <ul>${list.map(g => { const alone = !g.internal && g.togetherId == null && S.settings.buddies !== '0' && list.filter(x => x.groupKey === g.groupKey && x.togetherId == null).length === 1; return `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}" title="${esc(g.archetype || '')}">
+              <span class="person" data-person="${g.id}">${g.facilitatorTableId === t.id ? '★ ' : ''}${esc(g.firstName)} ${esc(g.lastName)}${g.togetherId != null ? ` <span title="Gruppo stesso tavolo${(S.together || []).find(x => x.id === g.togetherId)?.name ? ': ' + esc((S.together || []).find(x => x.id === g.togetherId).name) : ''}">⛓</span>` : ''}</span>
               <span class="co ${alone ? 'warn' : ''}" title="${alone ? 'Unico della sua azienda a questo tavolo' : ''}">${esc(g.department || g.company)}${alone ? ' · solo' : ''}</span>
               <span class="actions hidden" data-actions="${g.id}">
                 <select data-move="${g.id}" title="Sposta a un altro tavolo">${tableOptions(g.tableId)}</select>
@@ -225,14 +225,45 @@
         <div class="row"><b>4.</b> <label><input type="checkbox" id="gb" ${S.settings.gender_balance !== '0' ? 'checked' : ''}> Bilanciamento di genere</label></div>
         <p class="muted">Distribuisce uomini e donne su ogni tavolo in proporzione alla lista invitati, così la minoranza non si concentra.</p>
       </div>
+      <div class="card"><h2>5. Persone che devono stare allo stesso tavolo</h2>
+        <p class="muted">Crea un gruppo con <b>+</b> e aggiungi le persone cercandole per nome. Il primo del gruppo che fa il test sceglie il tavolo, tenendo liberi i posti per gli altri; gli altri lo raggiungono qualunque sia il loro quiz. Una persona può stare in un solo gruppo. Se nel gruppo c'è un facilitatore, il tavolo è il suo.</p>
+        <div id="togList">${(S.together || []).map(gr => `
+          <div class="tog" data-tog="${gr.id}">
+            <div class="row"><input type="text" data-togname="${gr.id}" value="${esc(gr.name)}" placeholder="Nome del gruppo (facoltativo)" style="width:260px"> <button class="btn small secondary" data-togdel="${gr.id}" title="Elimina gruppo">🗑</button></div>
+            <div class="chips">${gr.members.map(id => { const g = S.guests.find(x => x.id === id); return g ? `<span class="chip">${esc(g.firstName)} ${esc(g.lastName)} <small class="muted">${esc(g.company)}</small>${g.tableId != null ? ` <small class="muted">· tav. ${g.tableId}</small>` : ''} <button data-togrm="${gr.id}:${g.id}" title="Togli">✕</button></span>` : ''; }).join('') || '<span class="muted">Nessuno ancora</span>'}</div>
+            <span class="facsearch"><input type="text" data-togq="${gr.id}" placeholder="Aggiungi persona…" autocomplete="off"><div class="sugg hidden" data-togsugg="${gr.id}"></div></span>
+          </div>`).join('')}</div>
+        <p><button class="btn small" id="togAdd">+ Nuovo gruppo</button></p>
+      </div>
+
       <div class="card"><h2>Ricalcolo</h2>
-        <div class="row"><button class="btn small secondary" id="rebal">Ricalcola tutte le assegnazioni</button><span class="muted">Facilitatori fissi, tutti gli altri ridistribuiti applicando affinità e regole. Da usare prima della cena, non durante.</span></div>
+        <div class="row"><button class="btn small secondary" id="rebal">Ricalcola tutte le assegnazioni</button><button class="btn small" id="rebalReveal">Ricalcola e poi mostra i tavoli</button><span class="muted">Facilitatori fissi, tutti gli altri ridistribuiti applicando affinità e regole. Da usare prima della cena, non durante.</span></div>
+        <p class="muted"><b>Modalità consigliata.</b> In tempo reale le regole sono rispettate quasi sempre, ma con molti arrivi nello stesso istante qualche eccezione è possibile. Il ricalcolo invece le garantisce tutte. Per un risultato perfetto: durante la giornata tieni spenta l'opzione "Mostra tavolo subito" (gli ospiti vedono solo l'archetipo), prima della cena premi Ricalcola e poi accendi "Mostra tavolo subito": tutti vedranno il tavolo definitivo riaprendo la pagina.</p>
       </div>`;
     $('#saveMsg').onclick = () => saveSettings({ max_same_group: Number($('#msg').value) });
     $('#saveMinExt').onclick = () => saveSettings({ min_external: Number($('#minext').value) });
     $('#gb').onchange = e => saveSettings({ gender_balance: e.target.checked });
     $('#bud').onchange = e => saveSettings({ buddies: e.target.checked });
+    const p = $('#panel');
+    $('#togAdd').onclick = async () => { await api('/api/admin/together', { method: 'POST', body: { name: '' } }); await refresh(); };
+    p.querySelectorAll('input[data-togname]').forEach(i => i.onchange = async () => { await api(`/api/admin/together/${i.dataset.togname}`, { method: 'PATCH', body: { name: i.value } }); toast('Nome salvato'); });
+    p.querySelectorAll('button[data-togdel]').forEach(b => b.onclick = async () => { if (!confirm('Eliminare il gruppo? Le persone restano in lista, senza vincolo.')) return; await api(`/api/admin/together/${b.dataset.togdel}`, { method: 'DELETE' }); await refresh(); });
+    p.querySelectorAll('button[data-togrm]').forEach(b => b.onclick = async () => { const [gid, id] = b.dataset.togrm.split(':'); await api(`/api/admin/together/${gid}/members/${id}`, { method: 'DELETE' }); await refresh(); });
+    p.querySelectorAll('input[data-togq]').forEach(inp => {
+      const gid = Number(inp.dataset.togq); const box = p.querySelector(`[data-togsugg="${gid}"]`);
+      const show = () => {
+        const q = inp.value.trim().toLowerCase();
+        if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+        const hits = S.guests.filter(g => `${g.firstName} ${g.lastName} ${g.lastName} ${g.firstName} ${g.company}`.toLowerCase().includes(q)).slice(0, 8);
+        box.innerHTML = hits.length ? hits.map(g => `<div class="sugg-item" data-g="${g.id}"><b>${esc(g.lastName)}</b> ${esc(g.firstName)} <small class="muted">${esc(g.company)}${g.togetherId != null ? (g.togetherId === gid ? ' · già nel gruppo' : ' · in un altro gruppo') : ''}</small></div>`).join('') : '<div class="sugg-item muted">Nessun risultato</div>';
+        box.classList.remove('hidden');
+        box.querySelectorAll('.sugg-item[data-g]').forEach(it => it.onmousedown = async e => { e.preventDefault(); try { await api(`/api/admin/together/${gid}/members`, { method: 'POST', body: { guestId: Number(it.dataset.g) } }); toast('Aggiunto al gruppo'); await refresh(); } catch (err) { toast('Errore: ' + (err.data?.error || err.message)); } });
+      };
+      inp.oninput = show; inp.onfocus = show; inp.onblur = () => setTimeout(() => box.classList.add('hidden'), 150);
+      inp.onkeydown = e => { if (e.key === 'Escape') box.classList.add('hidden'); };
+    });
     $('#rebal').onclick = async () => { if (!confirm('Ricalcolare tutte le assegnazioni? Le persone vedranno il nuovo tavolo al prossimo accesso.')) return; const r = await api('/api/admin/rebalance', { method: 'POST' }); toast(`Riassegnati ${r.moved}` + (r.unseated ? `, senza posto ${r.unseated}` : '')); await refresh(); };
+    $('#rebalReveal').onclick = async () => { if (!confirm('Ricalcolare tutte le assegnazioni e poi mostrare i tavoli agli ospiti?')) return; const r = await api('/api/admin/rebalance', { method: 'POST' }); await saveSettings({ reveal: true }); toast(`Riassegnati ${r.moved}` + (r.unseated ? `, senza posto ${r.unseated}` : '') + ' · tavoli visibili'); await refresh(); };
   }
 
   async function saveTables(tables) {

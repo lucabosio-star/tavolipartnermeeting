@@ -48,6 +48,7 @@ function makeGuests(n, danfoss, facilitators) {
 
 async function setup(admin, tables, capacity, guestsCsv) {
   await call('/api/admin/wipe', { method: 'POST', body: { confirm: 'CANCELLA TUTTO' }, cookie: admin });
+  for (const gr of (await call('/api/admin/state', { cookie: admin })).data.together || []) await call(`/api/admin/together/${gr.id}`, { method: 'DELETE', cookie: admin });
   await call('/api/admin/tables', { method: 'PUT', body: { tables: [] }, cookie: admin });
   const t = Array.from({ length: tables }, (_, i) => ({ id: i + 1, name: `Tavolo ${i + 1}`, capacity }));
   const r1 = await call('/api/admin/tables', { method: 'PUT', body: { tables: t }, cookie: admin });
@@ -99,7 +100,7 @@ function verify(state, label) {
   const externals = state.tables.map(t => byTable.get(t.id).filter(g => !g.internal).length);
   console.log(`   ${label}: esterni per tavolo = ${externals.join(',')}`);
   const alone = [];
-  for (const t of state.tables) { const ext = byTable.get(t.id).filter(g => !g.internal); for (const g of ext) if (ext.filter(x => x.groupKey === g.groupKey).length === 1) alone.push(`${g.lastName}@${t.id}`); }
+  for (const t of state.tables) { const ext = byTable.get(t.id).filter(g => !g.internal && g.togetherId == null); for (const g of ext) if (ext.filter(x => x.groupKey === g.groupKey).length === 1) alone.push(`${g.lastName}@${t.id}`); }
   const sizes = {};
   for (const t of state.tables) { const c = {}; for (const g of byTable.get(t.id)) if (!g.internal) c[g.groupKey] = (c[g.groupKey] || 0) + 1; for (const n of Object.values(c)) sizes[n] = (sizes[n] || 0) + 1; }
   console.log(`   ${label}: gruppi aziendali esterni per dimensione = ${JSON.stringify(sizes)}`);
@@ -116,10 +117,19 @@ function verify(state, label) {
   assert(st.guests.length === 110, 'importati 110 invitati');
   const facs = st.guests.filter(g => g.facilitatorTableId != null);
   assert(facs.length === 12, '12 facilitatori');
+  // Gruppo "stesso tavolo": 3 persone miste (un Danfoss, due partner di aziende diverse), nessun facilitatore
+  const nonFac = st.guests.filter(g => g.facilitatorTableId == null);
+  const togMembers = [nonFac.find(g => g.internal), ...nonFac.filter(g => !g.internal).filter((g, i, a) => a.findIndex(x => x.groupKey === g.groupKey) === i).slice(0, 2)];
+  const tog = await call('/api/admin/together', { method: 'POST', body: { name: 'VIP' }, cookie: admin });
+  for (const m of togMembers) await call(`/api/admin/together/${tog.data.id}/members`, { method: 'POST', body: { guestId: m.id }, cookie: admin });
+  st = (await call('/api/admin/state', { cookie: admin })).data;
+  assert(st.together.length === 1 && st.together[0].members.length === 3, 'gruppo stesso tavolo creato con 3 persone');
   await Promise.all(facs.map(f => play(f.id)));                 // i facilitatori giocano per primi
-  const others = st.guests.filter(g => g.facilitatorTableId == null);
+  const others = st.guests.filter(g => g.facilitatorTableId == null).sort(() => Math.random() - 0.5);
   const t0 = Date.now();
-  const results = await Promise.all(others.map(g => play(g.id)));
+  // STAGGER_MS=150 simula arrivi scaglionati (realistici); senza, tutti nello stesso istante (caso peggiore).
+  const stagger = Number(process.env.STAGGER_MS) || 0;
+  const results = await Promise.all(others.map((g, i) => new Promise(res => setTimeout(() => res(play(g.id)), i * stagger))));
   const dt = Date.now() - t0;
   const errors = results.filter(r => r.error);
   assert(errors.length === 0, `nessun errore HTTP su ${others.length} giocate concorrenti (${dt} ms)` + (errors.length ? ' ' + JSON.stringify(errors.slice(0, 3)) : ''));
@@ -128,6 +138,8 @@ function verify(state, label) {
   st = (await call('/api/admin/state', { cookie: admin })).data;
   assert(st.stats.seated === 110, `seduti = 110 (trovati ${st.stats.seated})`);
   const vA = verify(st, 'A');
+  const togTables = new Set(st.guests.filter(g => g.togetherId != null).map(g => g.tableId));
+  assert(togTables.size === 1 && !togTables.has(null), `gruppo stesso tavolo: tutti e 3 allo stesso tavolo (${[...togTables].join(',')})`);
   const totalWomen = st.guests.filter(g => g.gender === 'F' && g.tableId != null).length;
   const ideal = totalWomen / st.tables.length;
   assert(vA.women.every(w => Math.abs(w - ideal) <= 2), `bilanciamento di genere: ogni tavolo entro ±2 dalla media (${ideal.toFixed(1)} donne)`);
@@ -144,6 +156,8 @@ function verify(state, label) {
   st = (await call('/api/admin/state', { cookie: admin })).data;
   assert(rb.data.unseated === 0 && st.stats.seated === 110, 'ricalcolo globale: tutti ancora seduti');
   const vR = verify(st, 'A dopo ricalcolo');
+  const togTablesR = new Set(st.guests.filter(g => g.togetherId != null).map(g => g.tableId));
+  assert(togTablesR.size === 1 && !togTablesR.has(null), `dopo il ricalcolo: gruppo stesso tavolo unito (${[...togTablesR].join(',')})`);
   assert(vR.alone.length === 0, 'dopo il ricalcolo: nessun esterno da solo' + (vR.alone.length ? ' (soli: ' + vR.alone.join(', ') + ')' : ''));
   assert(vR.externals.every(e => e >= 2), 'dopo il ricalcolo: almeno 2 esterni per tavolo');
 

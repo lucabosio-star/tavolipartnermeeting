@@ -67,7 +67,9 @@ npm run loadtest                     # in un altro terminale: ATTENZIONE, azzera
    prima dell'evento. Aprendolo salta la ricerca del nome e fa subito il test; il suo profilo diventa il "seme" del tavolo.
 4. Stampa il QR code con l'URL dell'app. Gli ospiti giocano, l'admin segue in **Tavoli live** o sul **Tabellone**.
 5. Opzionale, prima della cena: **Ricalcola tutte le assegnazioni** per ottimizzare l'affinità (facilitatori fissi).
-6. Spunta **Iscrizioni chiuse** quando vuoi congelare le assegnazioni. **Export CSV** per i segnaposto.
+6. **Modalità consigliata**: durante la giornata tieni spento "Mostra tavolo subito" (gli ospiti vedono solo l'archetipo),
+   prima della cena **Ricalcola tutte le assegnazioni** (garantisce tutte le regole) e poi accendi "Mostra tavolo subito".
+   Spunta **Iscrizioni chiuse** quando vuoi congelare. **Export CSV** per i segnaposto.
 7. Dopo l'evento: **Cancella tutti i dati personali**.
 
 ## Garanzie di stabilità
@@ -90,6 +92,8 @@ Ogni tavolo con posti liberi riceve un costo; vince il più basso:
   così la minoranza viene distribuita su tutti i tavoli (disattivabile nella tab Regole);
 - **almeno N esterni per tavolo** (default 2): i posti necessari a raggiungere il minimo restano riservati alle aziende
   esterne, un Danfoss non può occuparli; gli esterni sono attratti dai tavoli sotto il minimo;
+- **stesso tavolo** (gruppi definiti in admin, tab Regole): il primo del gruppo che gioca sceglie il tavolo tenendo i posti
+  per gli altri; gli altri lo raggiungono qualunque sia il loro quiz. Prevale su tutte le altre regole;
 - **nessun esterno da solo**: i colleghi della stessa azienda esterna si siedono a coppie; chi resterebbe spaiato forma un
   trio (3 = trio, 5 = 2+3, 7 = 2+2+3). Il posto accanto a un esterno ancora solo resta riservato al collega in arrivo.
   Online la decisione è protetta da un controllo ottimistico (l'assegnazione fallisce e viene rifatta se un collega si è
