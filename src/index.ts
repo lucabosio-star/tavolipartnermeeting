@@ -21,7 +21,7 @@ interface GuestRow {
   id: number; first_name: string; last_name: string; company: string; department: string; group_key: string; gender: string;
   facilitator_table_id: number | null; consent_at: string | null; device_token: string | null; locale: string | null;
   quiz_question_ids: string | null; answers: string | null; vector: string | null; archetype: string | null;
-  table_id: number | null; assigned_at: string | null; assigned_by: string | null; created_at: string; invite_token: string | null; together_id: number | null;
+  table_id: number | null; assigned_at: string | null; assigned_by: string | null; created_at: string; invite_token: string | null; together_id: number | null; self_registered: number;
 }
 interface TableRow { id: number; name: string; capacity: number; seed_vector: string | null }
 
@@ -199,6 +199,37 @@ app.post('/api/claim', async c => {
   if (g.vector) await markDeviceDone(c, g.id);
   const [s, t] = await Promise.all([getSettings(db), db.prepare('SELECT * FROM tables').all<TableRow>()]);
   return c.json({ guest: guestView(g, new Map(t.results.map(r => [r.id, r])), s, locale) });
+});
+
+/** "Non trovi il tuo nome? Aggiungilo": l'ospite si registra da solo e poi gioca come gli altri. */
+app.post('/api/self-register', async c => {
+  const body = await c.req.json<{ firstName?: string; lastName?: string; company?: string; consent?: boolean; locale?: string }>().catch(() => ({} as any));
+  const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const firstName = clean(body.firstName, 40), lastName = clean(body.lastName, 40), company = clean(body.company, 60);
+  if (firstName.length < 2 || lastName.length < 2) return c.json({ error: 'name_required' }, 400);
+  if (body.consent !== true) return c.json({ error: 'consent_required' }, 400);
+  const db = c.env.DB;
+  const settings = await getSettings(db);
+  if (settings.locked === '1') return c.json({ error: 'locked' }, 423);
+  const locale = pickLocale(c, body.locale);
+  // Telefono che ha già giocato per qualcuno: niente seconda identità.
+  const lockedTo = await deviceDoneGuestId(c);
+  if (lockedTo != null) {
+    const other = await db.prepare('SELECT first_name, last_name, vector FROM guests WHERE id = ?').bind(lockedTo).first<{ first_name: string; last_name: string; vector: string | null }>();
+    if (other?.vector) return c.json({ error: 'device_used', by: { firstName: other.first_name, lastName: other.last_name } }, 409);
+  }
+  // Nome già in lista: non duplichiamo, l'app lo seleziona.
+  const existing = await db.prepare('SELECT id, first_name, last_name, company FROM guests WHERE lower(first_name) = lower(?) AND lower(last_name) = lower(?)').bind(firstName, lastName).first<{ id: number; first_name: string; last_name: string; company: string }>();
+  if (existing) return c.json({ error: 'exists', guest: { id: existing.id, firstName: existing.first_name, lastName: existing.last_name, company: existing.company } }, 409);
+  const tok = randomToken();
+  const r = await db.prepare(`INSERT INTO guests (first_name, last_name, company, department, group_key, gender, device_token, consent_at, locale, self_registered)
+                              VALUES (?, ?, ?, '', ?, '', ?, datetime('now'), ?, 1)`).bind(firstName, lastName, company, groupKeyFor(company, ''), tok, locale).run();
+  const id = Number(r.meta.last_row_id);
+  await log(db, 'self_register', id, { firstName, lastName, company, ua: c.req.header('user-agent') });
+  setCookie(c, 'guest_token', tok, cookieOpts(c, 60 * 60 * 24 * 30));
+  const g = (await db.prepare('SELECT * FROM guests WHERE id = ?').bind(id).first<GuestRow>())!;
+  const t = await db.prepare('SELECT * FROM tables').all<TableRow>();
+  return c.json({ guest: guestView(g, new Map(t.results.map(x => [x.id, x])), settings, locale) });
 });
 
 app.post('/api/logout', c => { deleteCookie(c, 'guest_token', { path: '/' }); return c.json({ ok: true }); });
@@ -416,7 +447,7 @@ admin.get('/state', async c => {
     id: x.id, firstName: x.first_name, lastName: x.last_name, company: x.company, department: x.department, groupKey: x.group_key, gender: x.gender, internal: isInternal(x.group_key),
     facilitatorTableId: x.facilitator_table_id, consent: !!x.consent_at, started: !!x.quiz_question_ids, done: !!x.vector,
     vector: parseJson<number[] | null>(x.vector, null), archetype: x.archetype ? describeArchetype(x.archetype, 'it').name : null,
-    tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token, togetherId: x.together_id,
+    tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token, togetherId: x.together_id, selfRegistered: !!x.self_registered,
   }));
   const groups = await db.prepare('SELECT id, name FROM together_groups ORDER BY id').all<{ id: number; name: string }>();
   return c.json({
@@ -576,14 +607,16 @@ admin.post('/guests', async c => {
 /** Modifica anagrafica (azienda, dipartimento, genere). */
 admin.patch('/guests/:id', async c => {
   const id = Number(c.req.param('id'));
-  const b = await c.req.json<{ company?: string; department?: string; gender?: string }>().catch(() => ({} as any));
+  const b = await c.req.json<{ firstName?: string; lastName?: string; company?: string; department?: string; gender?: string }>().catch(() => ({} as any));
   const g = await c.env.DB.prepare('SELECT * FROM guests WHERE id = ?').bind(id).first<GuestRow>();
   if (!g) return c.json({ error: 'not_found' }, 404);
+  const firstName = b.firstName !== undefined && String(b.firstName).trim() ? String(b.firstName).trim() : g.first_name;
+  const lastName = b.lastName !== undefined && String(b.lastName).trim() ? String(b.lastName).trim() : g.last_name;
   const company = b.company !== undefined ? String(b.company).trim() : g.company;
   const department = b.department !== undefined ? String(b.department).trim() : g.department;
   const gender = b.gender !== undefined ? normGender(b.gender) : g.gender;
-  await c.env.DB.prepare('UPDATE guests SET company=?, department=?, group_key=?, gender=? WHERE id=?')
-    .bind(company, department, groupKeyFor(company, department), gender, id).run();
+  await c.env.DB.prepare('UPDATE guests SET first_name=?, last_name=?, company=?, department=?, group_key=?, gender=? WHERE id=?')
+    .bind(firstName, lastName, company, department, groupKeyFor(company, department), gender, id).run();
   return c.json({ ok: true });
 });
 
