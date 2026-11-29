@@ -21,6 +21,9 @@
       facilitatorBadge: t => `Padrone di casa del tavolo ${t}`,
       inviteInvalid: 'Questo link non è valido o è scaduto. Cerca il tuo nome qui sotto.',
       whyTitle: 'Perché: i tuoi cinque tratti e le risposte che li hanno deciso',
+      notFound: 'Non trovi il tuo nome? Aggiungilo', addTitle: 'Aggiungi il tuo nome', firstName: 'Nome', lastName: 'Cognome', company: 'Azienda',
+      addHint: 'Compila i tre campi: poi fai il test come tutti gli altri.', backToSearch: '← Torna alla ricerca',
+      exists: n => `${n} è già in lista: lo abbiamo selezionato per te.`, addError: 'Compila nome e cognome (almeno due lettere).',
       deviceUsed: n => `Da questo telefono ha già giocato ${n}. Vale una giocata per telefono: se sei tu, cerca il tuo nome per rivedere il tavolo.`,
       regret: mmss => `Hai cambiato idea? Entro ${mmss} puoi chiedere allo staff di farti rifare il test.`,
     },
@@ -44,6 +47,9 @@
       facilitatorBadge: t => `Hôte de la table ${t}`,
       inviteInvalid: 'Ce lien n’est pas valide ou a expiré. Cherche ton nom ci-dessous.',
       whyTitle: 'Pourquoi : tes cinq traits et les réponses qui les ont décidés',
+      notFound: 'Tu ne trouves pas ton nom ? Ajoute-le', addTitle: 'Ajoute ton nom', firstName: 'Prénom', lastName: 'Nom', company: 'Société',
+      addHint: 'Remplis les trois champs : ensuite tu fais le test comme tout le monde.', backToSearch: '← Retour à la recherche',
+      exists: n => `${n} est déjà dans la liste : on l’a sélectionné pour toi.`, addError: 'Indique prénom et nom (au moins deux lettres).',
       deviceUsed: n => `${n} a déjà joué depuis ce téléphone. Une seule partie par téléphone : si c’est toi, cherche ton nom pour revoir ta table.`,
       regret: mmss => `Tu as changé d’avis ? Pendant ${mmss} tu peux demander au staff de te faire refaire le test.`,
     },
@@ -62,7 +68,7 @@
   };
 
   let config = { eventName: '', locked: false };
-  let state = { guest: null, selected: null, questions: null, answers: {}, qi: 0, invite: null, inviteError: false };
+  let state = { guest: null, selected: null, questions: null, answers: {}, qi: 0, invite: null, inviteError: false, adding: false };
 
   function setLang(l) {
     lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l;
@@ -93,9 +99,15 @@
         ${state.inviteError ? `<p class="err">${t('inviteInvalid')}</p>` : ''}
         ${inv ? `<p><b>${t('inviteHi')(esc(inv.firstName))}</b></p>${inv.facilitatorTable ? `<p class="muted">${t('facilitatorIntro')(inv.facilitatorTable.id)}</p>` : ''}
                  <input type="text" value="${esc(inv.firstName + ' ' + inv.lastName)}" disabled>`
+              : state.adding ? `<p><b>${t('addTitle')}</b></p><p class="muted">${t('addHint')}</p>
+                 <div class="addform"><input type="text" id="af" placeholder="${t('firstName')}" autocapitalize="words" autocomplete="given-name">
+                 <input type="text" id="al" placeholder="${t('lastName')}" autocapitalize="words" autocomplete="family-name">
+                 <input type="text" id="ac" placeholder="${t('company')}" autocomplete="organization"></div>
+                 <p><a href="#" id="backSearch" class="muted">${t('backToSearch')}</a></p>`
               : `<input type="search" id="q" placeholder="${t('search')}" autocomplete="off" autocapitalize="words" ${state.selected ? `value="${esc(state.selected.firstName + ' ' + state.selected.lastName)}"` : ''}>`}
         <div class="results" id="res"></div>
-        <div id="consentBox" class="${state.selected || inv ? '' : 'hidden'}">
+        ${!inv && !state.adding && !config.locked ? `<p class="notfound"><a href="#" id="addMe">${t('notFound')}</a></p>` : ''}
+        <div id="consentBox" class="${state.selected || inv || state.adding ? '' : 'hidden'}">
           <details class="terms"><summary>${t('termsTitle')}</summary><p>${t('terms')}</p></details>
           <label class="consent"><input type="checkbox" id="consent"><span>${t('consentLabel')}</span></label>
           <p class="muted">${t('rules')}</p>
@@ -123,14 +135,30 @@
       }, 180);
     };
     consent.onchange = () => go.disabled = !consent.checked;
+    const addMe = $('#addMe'); if (addMe) addMe.onclick = e => { e.preventDefault(); state.adding = true; state.selected = null; render(); setTimeout(() => $('#af')?.focus(), 50); };
+    const backSearch = $('#backSearch'); if (backSearch) backSearch.onclick = e => { e.preventDefault(); state.adding = false; render(); };
     go.onclick = async () => {
       go.disabled = true; $('#err').textContent = '';
       try {
-        const r = await api('/api/claim', { method: 'POST', body: inv ? { inviteToken: inv.token, consent: true, locale: lang } : { guestId: state.selected.id, consent: true, locale: lang } });
+        let r;
+        if (state.adding) {
+          const firstName = $('#af').value.trim(), lastName = $('#al').value.trim(), company = $('#ac').value.trim();
+          if (firstName.length < 2 || lastName.length < 2) { $('#err').textContent = t('addError'); go.disabled = false; return; }
+          try {
+            r = await api('/api/self-register', { method: 'POST', body: { firstName, lastName, company, consent: true, locale: lang } });
+          } catch (e) {
+            if (e.status === 409 && e.data?.error === 'exists') { // già in lista: lo selezioniamo e procediamo
+              r = await api('/api/claim', { method: 'POST', body: { guestId: e.data.guest.id, consent: true, locale: lang } });
+            } else throw e;
+          }
+          state.adding = false;
+        } else {
+          r = await api('/api/claim', { method: 'POST', body: inv ? { inviteToken: inv.token, consent: true, locale: lang } : { guestId: state.selected.id, consent: true, locale: lang } });
+        }
         state.guest = r.guest; state.questions = null; state.answers = {}; state.qi = 0;
         render();
       } catch (e) {
-        $('#err').textContent = e.status === 409 && e.data?.error === 'device_used' ? t('deviceUsed')(`${e.data.by.firstName} ${e.data.by.lastName}`) : t('error');
+        $('#err').textContent = e.status === 409 && e.data?.error === 'device_used' ? t('deviceUsed')(`${e.data.by.firstName} ${e.data.by.lastName}`) : e.status === 423 ? t('locked') : t('error');
         go.disabled = false;
       }
     };
