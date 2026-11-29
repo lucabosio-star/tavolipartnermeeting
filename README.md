@@ -54,6 +54,7 @@ cp .dev.vars.example .dev.vars      # imposta password e secret
 npm run db:migrate:local
 npm run dev                          # http://127.0.0.1:8787
 npm run loadtest                     # in un altro terminale: ATTENZIONE, azzera i dati locali
+npm run simulate -- state.json 1000  # Monte Carlo con la configurazione reale (vedi intestazione di scripts/simulate.ts)
 # Nota: il server locale (Miniflare) può rispondere 503 con ~200 richieste simultanee; non succede su Cloudflare.
 ```
 

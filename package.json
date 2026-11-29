@@ -9,7 +9,8 @@
     "db:migrate:local": "wrangler d1 migrations apply tavoli-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply tavoli-db --remote",
     "typecheck": "tsc --noEmit",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "simulate": "tsx scripts/simulate.ts"
   },
   "dependencies": {
     "hono": "^4.6.0"
