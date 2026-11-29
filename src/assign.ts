@@ -163,6 +163,24 @@ export function tableCost(t: TableState, c: Candidate, w: Weights): number {
 /** Tavoli ordinati dal migliore al peggiore (solo quelli con posti liberi). */
 export function rankTables(tables: TableState[], c: Candidate, w: Weights, rnd: () => number = Math.random): number[] {
   let free = tables.filter(t => canSeat(t, c, w, tables));
+  // Ripiego: nessun tavolo rispetta tutte le regole (succede quando restano solo posti riservati).
+  // Scelgo il tavolo che "rompe" meno: mai i posti di un gruppo "stesso tavolo" se esiste un'alternativa,
+  // poi quelli del collega in arrivo, infine quelli del minimo esterni.
+  if (!free.length) {
+    const withSeat = tables.filter(t => t.occupants.length < t.capacity);
+    if (!withSeat.length) return [];
+    const damage = (t: TableState) => {
+      const freeSeats = t.capacity - t.occupants.length;
+      const tog = seatsReservedForTogether(t, w, c.together ?? null);
+      const bud = seatsNeededByOthers(t, c.group, w, tables);
+      const ext = t.occupants.filter(o => !o.internal).length;
+      const minExt = c.internal && w.minExternal > 0 ? Math.max(0, w.minExternal - ext) : 0;
+      // quante riserve consumo sedendomi qui (1 posto): se i posti liberi superano le riserve, nessuna
+      const over = Math.max(0, tog + bud + minExt + 1 - freeSeats);
+      return over === 0 ? 0 : (tog > 0 ? 100 : 0) + (bud > 0 ? 10 : 0) + (minExt > 0 ? 1 : 0);
+    };
+    return withSeat.map(t => ({ id: t.id, cost: damage(t) * 1000 + tableCost(t, c, w) + rnd() * 1e-6 })).sort((a, b) => a.cost - b.cost).map(x => x.id);
+  }
   // Gruppo "stesso tavolo" già aperto: solo quel tavolo (se ha posto).
   if (c.together != null) {
     const mates = tables.filter(t => togetherAt(t, c.together!) > 0 && t.occupants.length < t.capacity);
@@ -173,8 +191,6 @@ export function rankTables(tables: TableState[], c: Candidate, w: Weights, rnd: 
     const withMates = free.filter(t => countGroup(t, c.group) > 0);
     if (withMates.length) free = withMates;
   }
-  // Se la riserva per gli esterni non lascia alcun tavolo a un interno, meglio sederlo comunque che lasciarlo in piedi.
-  if (!free.length) free = tables.filter(t => t.occupants.length < t.capacity);
   return free
     .map(t => ({ id: t.id, cost: tableCost(t, c, w) + rnd() * 1e-6 }))
     .sort((a, b) => a.cost - b.cost)

@@ -262,9 +262,13 @@ app.post('/api/quiz/start', async c => {
 async function repairBuddies(db: D1Database, selfId: number, groupKey: string, w: Weights) {
   if (!w.buddies || !groupKey || isInternal(groupKey)) return;
   const tryMove = async (id: number, from: number, to: number) => {
+    // Capienza al netto dei posti riservati ai membri non ancora seduti dei gruppi "stesso tavolo" presenti lì.
     const r = await db.prepare(`UPDATE guests SET table_id=?1, assigned_at=datetime('now'), assigned_by='buddy'
       WHERE id=?2 AND table_id=?3 AND facilitator_table_id IS NULL
-        AND (SELECT COUNT(*) FROM guests WHERE table_id=?1) < (SELECT capacity FROM tables WHERE id=?1)`).bind(to, id, from).run();
+        AND (SELECT COUNT(*) FROM guests WHERE table_id=?1)
+            + (SELECT COUNT(*) FROM guests u WHERE u.table_id IS NULL AND u.together_id IS NOT NULL
+                 AND u.together_id IN (SELECT together_id FROM guests WHERE table_id=?1 AND together_id IS NOT NULL))
+            < (SELECT capacity FROM tables WHERE id=?1)`).bind(to, id, from).run();
     if (r.meta.changes === 1) await log(db, 'buddy_move', id, { from, to });
     return r.meta.changes === 1;
   };
