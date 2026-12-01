@@ -54,10 +54,10 @@
     $('#reveal').onchange = e => saveSettings({ reveal: e.target.checked });
     $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); S = null; renderLogin(); };
     const openQ = S.counters?.openQuestions || 0;
-    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['domande', `Domande${openQ ? ` (${openQ} da approvare)` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
+    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['timer', 'Timer'], ['domande', `Domande${openQ ? ` (${openQ} da approvare)` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
     app.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="panel"></div>`;
-    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
-    ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
+    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { clearInterval(timerPoll); tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
+    ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, timer: renderTimer, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
   }
 
   async function saveSettings(patch) { try { S.settings = (await api('/api/admin/settings', { method: 'PUT', body: patch })).settings; toast('Salvato'); } catch (e) { toast('Errore: ' + e.message); } }
@@ -293,6 +293,53 @@
     $('#progReset').onclick = async () => { if (!confirm('Ripristinare il programma stampato sui badge? Le modifiche andranno perse.')) return; await api('/api/admin/program/reset', { method: 'POST' }); toast('Ripristinato'); renderProgram(); };
     const bind = () => $('#panel').querySelectorAll('button[data-rm]').forEach(b => b.onclick = () => { const cur = read(); cur.splice(Number(b.dataset.rm), 1); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); });
     bind();
+  }
+
+  // ---------------- Timer (telecomando per lo schermo dello speaker)
+  let timerPoll = null;
+  async function renderTimer() {
+    clearInterval(timerPoll);
+    const { state, program } = await api('/api/timer');
+    const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
+    const durOf = sl => Math.max(60, Math.round((slotDate(sl.day, sl.end) - slotDate(sl.day, sl.start)) / 1000));
+    const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const m = Math.floor(sec / 60), s2 = sec % 60; return (neg ? '−' : '') + `${m}:${String(s2).padStart(2, '0')}`; };
+    const curIdx = state.slotIndex ?? (() => { const now = Date.now(); const i = program.findIndex(sl => now >= slotDate(sl.day, sl.start) && now < slotDate(sl.day, sl.end)); return i >= 0 ? i : Math.max(0, program.findIndex(sl => slotDate(sl.day, sl.start) > now)); })();
+    $('#panel').innerHTML = `
+      <div class="card"><h2>Timer per lo speaker</h2>
+        <p class="muted">Apri <a href="/timer" target="_blank">/timer</a> sul PC in sala e premi "Schermo intero": resta acceso da solo. Di default segue l'agenda. Da qui prendi il controllo come un telecomando: lo schermo si aggiorna entro 2 secondi. Sotto vedi esattamente quello che vede lo speaker.</p>
+        <div class="tpreview"><iframe src="/timer?preview=1" title="Anteprima timer"></iframe></div>
+        <div class="row" style="margin-top:12px"><span class="pill ${state.mode === 'manual' ? '' : 'grey'}">${state.mode === 'manual' ? 'TELECOMANDO' : 'SEGUE L’AGENDA'}</span> <span class="muted" id="tstatus"></span></div>
+        <div class="row">
+          <button class="btn small ${state.mode === 'manual' ? 'secondary' : ''}" id="tAgenda">Segui l’agenda</button>
+          <button class="btn small secondary" id="tPrev">◀ Slot precedente</button>
+          <button class="btn small secondary" id="tNext">Slot successivo ▶</button>
+          <button class="btn small secondary" id="tPause">${state.paused ? '▶ Riprendi' : '⏸ Pausa'}</button>
+          <button class="btn small secondary" id="tReset">↺ Riparti da capo</button>
+          <button class="btn small secondary" id="tMinus">−1 min</button>
+          <button class="btn small secondary" id="tPlus">+1 min</button>
+        </div>
+        <div class="row">Avvia uno slot dell’agenda: <select id="tSlot" style="max-width:420px">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select> <button class="btn small" id="tStartSlot">▶ Avvia</button></div>
+        <div class="row">Oppure un intervento libero: <input type="text" id="tTitle" placeholder="Titolo (es. Relatore 2)" style="width:220px"> <input type="number" id="tMin" min="1" max="180" value="15" style="width:70px"> min <button class="btn small" id="tStartFree">▶ Avvia</button></div>
+        <div class="row">Giallo quando mancano <input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}" style="width:60px"> min <button class="btn small secondary" id="tWarnSave">Salva</button>
+          &nbsp; Messaggio sullo schermo: <input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda" style="width:220px"> <button class="btn small secondary" id="tMsgSave">Mostra</button> <button class="btn small secondary" id="tMsgClear">Togli</button></div>
+      </div>`;
+    const put = async (patch) => { const r = await api('/api/admin/timer', { method: 'PUT', body: { ...state, ...patch } }); await renderTimer(); return r; };
+    const remainingNow = () => { if (state.mode !== 'manual') return null; const dur = state.durationSec || 0; return state.paused ? (state.pausedRemaining ?? dur) : dur - (Date.now() - (state.startedAt || Date.now())) / 1000; };
+    const startSlot = i => { const sl = program[i]; if (!sl) return; return put({ mode: 'manual', slotIndex: i, title: sl.title, durationSec: durOf(sl), startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
+    $('#tAgenda').onclick = () => put({ mode: 'agenda', slotIndex: undefined, startedAt: undefined, paused: false, title: '' });
+    $('#tPrev').onclick = () => startSlot(Math.max(0, (state.slotIndex ?? curIdx) - 1));
+    $('#tNext').onclick = () => startSlot(Math.min(program.length - 1, (state.slotIndex ?? curIdx - 1) + 1));
+    $('#tStartSlot').onclick = () => startSlot(Number($('#tSlot').value));
+    $('#tStartFree').onclick = () => put({ mode: 'manual', slotIndex: undefined, title: $('#tTitle').value.trim() || 'Intervento', durationSec: Math.max(1, Number($('#tMin').value)) * 60, startedAt: Date.now(), paused: false, pausedRemaining: undefined });
+    $('#tPause').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); if (state.paused) { const rem = state.pausedRemaining ?? state.durationSec; put({ paused: false, startedAt: Date.now() - ((state.durationSec || 0) - rem) * 1000, pausedRemaining: undefined }); } else put({ paused: true, pausedRemaining: remainingNow() }); };
+    $('#tReset').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
+    $('#tPlus').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ durationSec: (state.durationSec || 0) + 60, pausedRemaining: state.paused ? (state.pausedRemaining || 0) + 60 : undefined }); };
+    $('#tMinus').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ durationSec: Math.max(0, (state.durationSec || 0) - 60), pausedRemaining: state.paused ? Math.max(0, (state.pausedRemaining || 0) - 60) : undefined }); };
+    $('#tWarnSave').onclick = () => put({ warnMin: Number($('#tWarn').value) });
+    $('#tMsgSave').onclick = () => put({ message: $('#tMsg').value.trim() });
+    $('#tMsgClear').onclick = () => put({ message: '' });
+    const tick = () => { const r = remainingNow(); $('#tstatus').textContent = state.mode === 'manual' ? `${state.title || ''} · ${r != null ? (r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)) : ''}${state.paused ? ' · in pausa' : ''}` : 'lo schermo segue l’agenda in tempo reale'; };
+    tick(); timerPoll = setInterval(tick, 1000);
   }
 
   // ---------------- Domande

@@ -160,6 +160,16 @@ const addMinutes = (hhmm: string, m: number) => { const [h, mi] = hhmm.split(':'
 
 app.get('/api/program', async c => c.json({ program: await getProgram(c.env.DB), tz: 'Europe/Rome' }));
 
+// ---------------------------------------------------------------- Timer per lo speaker
+// Stato condiviso tra lo schermo (/timer) e il telecomando (admin). mode 'agenda' = segue il programma;
+// 'manual' = conto alla rovescia impostato dall'admin (slot scelto, durata, avvio/pausa).
+interface TimerState { mode: 'agenda' | 'manual'; slotIndex?: number; title?: string; durationSec?: number; startedAt?: number; paused?: boolean; pausedRemaining?: number; warnMin: number; message?: string; updatedAt: number }
+const DEFAULT_TIMER: TimerState = { mode: 'agenda', warnMin: 5, updatedAt: 0 };
+async function getTimer(db: D1Database): Promise<TimerState> {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'timer'").first<{ value: string }>();
+  return row ? { ...DEFAULT_TIMER, ...parseJson<Partial<TimerState>>(row.value, {}) } : DEFAULT_TIMER;
+}
+app.get('/api/timer', async c => c.json({ state: await getTimer(c.env.DB), program: await getProgram(c.env.DB), now: Date.now() }));
 // ---------------------------------------------------------------- Domande e risposte
 const guestIdentity = async (c: Context<App>, fallback: string) => {
   const g = await guestFromCookie(c);
@@ -913,6 +923,27 @@ admin.get('/events', async c => {
   const { results } = await c.env.DB.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 200').all();
   return c.json(results);
 });
+
+// ---- Timer (telecomando)
+admin.put('/timer', async c => {
+  const b = await c.req.json<Partial<TimerState>>().catch(() => ({} as Partial<TimerState>));
+  const cur = await getTimer(c.env.DB);
+  const next: TimerState = {
+    mode: b.mode === 'manual' ? 'manual' : 'agenda',
+    slotIndex: Number.isInteger(b.slotIndex) ? Number(b.slotIndex) : undefined,
+    title: b.title !== undefined ? String(b.title).slice(0, 120) : cur.title,
+    durationSec: Number.isFinite(b.durationSec) ? Math.max(0, Math.min(6 * 3600, Number(b.durationSec))) : cur.durationSec,
+    startedAt: Number.isFinite(b.startedAt) ? Number(b.startedAt) : undefined,
+    paused: !!b.paused,
+    pausedRemaining: Number.isFinite(b.pausedRemaining) ? Number(b.pausedRemaining) : undefined,
+    warnMin: Number.isFinite(b.warnMin) ? Math.max(0, Math.min(60, Number(b.warnMin))) : cur.warnMin,
+    message: b.message !== undefined ? String(b.message).slice(0, 160) : cur.message,
+    updatedAt: Date.now(),
+  };
+  await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('timer', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(next)).run();
+  return c.json({ state: next, now: Date.now() });
+});
+
 
 // ---- Programma
 admin.put('/program', async c => {
