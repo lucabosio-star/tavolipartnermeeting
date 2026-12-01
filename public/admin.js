@@ -44,6 +44,7 @@
     $('#topActions').innerHTML = `
       <label class="muted" style="font-size:13px"><input type="checkbox" id="locked" ${S.settings.locked === '1' ? 'checked' : ''}> Iscrizioni chiuse</label>
       <label class="muted" style="font-size:13px"><input type="checkbox" id="reveal" ${S.settings.reveal !== '0' ? 'checked' : ''}> Mostra tavolo subito</label>
+      <a class="btn small secondary" href="/webapp" target="_blank">Webapp</a>
       <a class="btn small secondary" href="/grafica" target="_blank">Grafica</a>
       <a class="btn small secondary" href="/board" target="_blank">Tabellone</a>
       <a class="btn small secondary" href="/qr" target="_blank">QR</a>
@@ -52,10 +53,11 @@
     $('#locked').onchange = e => saveSettings({ locked: e.target.checked });
     $('#reveal').onchange = e => saveSettings({ reveal: e.target.checked });
     $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); S = null; renderLogin(); };
-    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['log', 'Log']];
+    const openQ = S.counters?.openQuestions || 0;
+    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['domande', `Domande${openQ ? ` (${openQ})` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
     app.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="panel"></div>`;
     app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
-    ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, log: renderLog })[tab]();
+    ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
   }
 
   async function saveSettings(patch) { try { S.settings = (await api('/api/admin/settings', { method: 'PUT', body: patch })).settings; toast('Salvato'); } catch (e) { toast('Errore: ' + e.message); } }
@@ -270,6 +272,51 @@
   async function saveTables(tables) {
     try { await api('/api/admin/tables', { method: 'PUT', body: { tables } }); toast('Tavoli salvati'); await refresh(); }
     catch (e) { toast({ table_not_empty: `Il tavolo ${e.data?.table} non è vuoto`, capacity_below_occupancy: `Tavolo ${e.data?.table}: capienza sotto gli occupanti (${e.data?.occupancy})` }[e.data?.error] || 'Errore: ' + (e.data?.error || e.message)); }
+  }
+
+  // ---------------- Programma
+  async function renderProgram() {
+    const { program } = await api('/api/program');
+    const row = (x, i) => `<tr data-i="${i}"><td><input type="date" data-f="day" value="${esc(x.day)}"></td><td><input type="time" data-f="start" value="${esc(x.start)}" style="width:92px"></td><td><input type="time" data-f="end" value="${esc(x.end || '')}" style="width:92px"></td>
+      <td><input type="text" data-f="title" value="${esc(x.title)}" style="width:100%"></td><td><input type="text" data-f="place" value="${esc(x.place || '')}" style="width:150px"></td><td><input type="text" data-f="address" value="${esc(x.address || '')}" style="width:200px" placeholder="Via…, Torino"></td>
+      <td><input type="text" data-f="note" value="${esc(x.note || '')}" style="width:150px"></td><td><button class="btn small secondary" data-rm="${i}">🗑</button></td></tr>`;
+    $('#panel').innerHTML = `<div class="card"><h2>Programma dell'evento</h2>
+      <p class="muted">È quello mostrato nella Webapp (tab Live) con la barra del tempo. L'ora di fine, se vuota, coincide con l'inizio dello slot successivo dello stesso giorno. Se c'è un indirizzo, nella webapp compare "Portami lì" che apre la navigazione. Orario di Torino.</p>
+      <table class="list" id="progTable"><thead><tr><th>Giorno</th><th>Inizio</th><th>Fine</th><th>Titolo</th><th>Luogo</th><th>Indirizzo (per la navigazione)</th><th>Nota</th><th></th></tr></thead><tbody>${program.map(row).join('')}</tbody></table>
+      <p></p><div class="row"><button class="btn small secondary" id="progAdd">+ Aggiungi slot</button><button class="btn small" id="progSave">Salva programma</button><button class="btn small secondary" id="progReset">Ripristina quello dei badge</button></div></div>`;
+    const read = () => [...$('#progTable tbody').querySelectorAll('tr')].map(tr => Object.fromEntries([...tr.querySelectorAll('input')].map(i => [i.dataset.f, i.value])));
+    $('#progAdd').onclick = () => { const cur = read(); const last = cur[cur.length - 1]; cur.push({ day: last?.day || '2026-12-02', start: last?.end || '', end: '', title: '', place: last?.place || '', address: last?.address || '', note: '' }); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); };
+    $('#progSave').onclick = async () => { try { await api('/api/admin/program', { method: 'PUT', body: { program: read() } }); toast('Programma salvato'); renderProgram(); } catch (e) { toast('Errore: ' + e.message); } };
+    $('#progReset').onclick = async () => { if (!confirm('Ripristinare il programma stampato sui badge? Le modifiche andranno perse.')) return; await api('/api/admin/program/reset', { method: 'POST' }); toast('Ripristinato'); renderProgram(); };
+    const bind = () => $('#panel').querySelectorAll('button[data-rm]').forEach(b => b.onclick = () => { const cur = read(); cur.splice(Number(b.dataset.rm), 1); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); });
+    bind();
+  }
+
+  // ---------------- Domande
+  async function renderQuestions() {
+    const qs = await api('/api/admin/questions');
+    $('#panel').innerHTML = `<div class="card"><h2>Domande dagli ospiti</h2><p class="muted">Le domande visibili compaiono nella webapp. Scrivi una risposta per pubblicarla sotto la domanda, segna "gestita" quando è stata affrontata dal vivo, nascondi quelle non adatte.</p>
+      ${qs.length ? `<table class="list"><thead><tr><th>Quando</th><th>Chi</th><th>Domanda</th><th>Risposta pubblicata</th><th>Stato</th><th></th></tr></thead><tbody>
+      ${qs.map(q => `<tr class="${q.hidden ? 'muted' : ''}"><td style="white-space:nowrap">${esc(q.created_at.slice(5, 16))}</td><td>${esc(q.author)}</td><td style="max-width:360px">${esc(q.text)}</td>
+        <td><input type="text" data-ans="${q.id}" value="${esc(q.answer || '')}" placeholder="Risposta…" style="width:260px"></td>
+        <td><label><input type="checkbox" data-done="${q.id}" ${q.answered ? 'checked' : ''}> gestita</label> <label><input type="checkbox" data-hide="${q.id}" ${q.hidden ? 'checked' : ''}> nascosta</label></td>
+        <td><button class="btn small secondary" data-qdel="${q.id}">🗑</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nessuna domanda ancora.</p>'}</div>`;
+    const p = $('#panel');
+    p.querySelectorAll('input[data-ans]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.ans}`, { method: 'PATCH', body: { answer: i.value } }); toast('Risposta pubblicata'); });
+    p.querySelectorAll('input[data-done]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.done}`, { method: 'PATCH', body: { answered: i.checked } }); await refresh(true); });
+    p.querySelectorAll('input[data-hide]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.hide}`, { method: 'PATCH', body: { hidden: i.checked } }); toast(i.checked ? 'Nascosta' : 'Visibile'); });
+    p.querySelectorAll('button[data-qdel]').forEach(b => b.onclick = async () => { if (!confirm('Eliminare la domanda?')) return; await api(`/api/admin/questions/${b.dataset.qdel}`, { method: 'DELETE' }); renderQuestions(); });
+  }
+
+  // ---------------- Foto
+  async function renderPhotos() {
+    const ph = await api('/api/admin/photos');
+    const mb = (ph.reduce((n, p) => n + (p.size || 0), 0) / 1048576).toFixed(1);
+    $('#panel').innerHTML = `<div class="card"><h2>Foto caricate (${ph.length}, ${mb} MB)</h2><p class="muted">Nascondi una foto per toglierla dalla galleria senza cancellarla; elimina per rimuoverla del tutto.</p>
+      <div class="gallery admin-gallery">${ph.map(p => `<div class="ph ${p.hidden ? 'hiddenph' : ''}"><a href="/api/photos/${p.id}/full" target="_blank"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""></a>
+        <div class="phmeta">${esc(p.author)} · ${esc(p.created_at.slice(11, 16))}<br><label><input type="checkbox" data-phide="${p.id}" ${p.hidden ? 'checked' : ''}> nascosta</label> <button class="btn small secondary" data-pdel="${p.id}">🗑</button></div></div>`).join('') || '<p class="muted">Nessuna foto ancora.</p>'}</div></div>`;
+    $('#panel').querySelectorAll('input[data-phide]').forEach(i => i.onchange = async () => { await api(`/api/admin/photos/${i.dataset.phide}`, { method: 'PATCH', body: { hidden: i.checked } }); renderPhotos(); });
+    $('#panel').querySelectorAll('button[data-pdel]').forEach(b => b.onclick = async () => { if (!confirm('Eliminare la foto?')) return; await api(`/api/admin/photos/${b.dataset.pdel}`, { method: 'DELETE' }); renderPhotos(); });
   }
 
   async function renderLog() {

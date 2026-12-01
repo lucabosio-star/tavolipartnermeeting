@@ -106,6 +106,111 @@ function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<
   };
 }
 
+// ---------------------------------------------------------------- Programma evento
+// Precaricato dall'agenda stampata sul retro dei badge; modificabile dall'admin (settings.program).
+export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string }
+const EATALY = { place: 'Eataly Lingotto', address: 'Via Ermanno Fenoglietti 14, Torino' };
+const OGR = { place: 'SNODO · OGR Torino', address: 'Corso Castelfidardo 22, Torino' };
+const DEFAULT_PROGRAM: Slot[] = [
+  { day: '2026-12-02', start: '12:00', title: 'Arrivo e registrazione', ...EATALY },
+  { day: '2026-12-02', start: '12:15', title: 'Pranzo insieme', ...EATALY },
+  { day: '2026-12-02', start: '13:30', title: 'Benvenuto', ...EATALY },
+  { day: '2026-12-02', start: '13:45', title: 'Presentazione delle aziende partecipanti', ...EATALY },
+  { day: '2026-12-02', start: '15:30', title: 'Coffee break', ...EATALY },
+  { day: '2026-12-02', start: '16:00', title: 'Presentazione Gruppo Danfoss e nuova organizzazione', ...EATALY },
+  { day: '2026-12-02', start: '16:30', title: 'Il futuro per la distribuzione: iC5', ...EATALY },
+  { day: '2026-12-02', start: '17:00', title: 'Domande e risposte', ...EATALY },
+  { day: '2026-12-02', start: '17:30', end: '17:45', title: 'Fine lavori', ...EATALY },
+  { day: '2026-12-02', start: '20:00', end: '23:30', title: 'Cena', ...OGR },
+  { day: '2026-12-03', start: '08:30', title: 'Nuova organizzazione: strategia e attività in corso', ...EATALY },
+  { day: '2026-12-03', start: '09:30', title: 'Training Center e Formazione Tecnica', ...EATALY },
+  { day: '2026-12-03', start: '10:00', title: 'CSC Italia', ...EATALY },
+  { day: '2026-12-03', start: '10:30', title: 'Domande e risposte', ...EATALY },
+  { day: '2026-12-03', start: '11:00', title: 'Coffee break', ...EATALY },
+  { day: '2026-12-03', start: '11:30', title: 'Evoluzione del Service Italia', ...EATALY },
+  { day: '2026-12-03', start: '12:00', title: 'Growth mindset', ...EATALY },
+  { day: '2026-12-03', start: '12:30', title: 'Domande e risposte, conclusioni', ...EATALY },
+  { day: '2026-12-03', start: '13:00', title: 'Pranzo', ...EATALY },
+  { day: '2026-12-03', start: '14:30', end: '16:00', title: 'Visita alla Pista 500 (facoltativa)', place: 'Pista 500 · Lingotto', address: 'Via Nizza 262, Torino' },
+];
+async function getProgram(db: D1Database): Promise<Slot[]> {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'program'").first<{ value: string }>();
+  const slots = row ? parseJson<Slot[]>(row.value, DEFAULT_PROGRAM) : DEFAULT_PROGRAM;
+  return normalizeProgram(slots);
+}
+/** Ordina e riempie l'ora di fine con l'inizio dello slot successivo dello stesso giorno (ultimo: +60 min). */
+function normalizeProgram(slots: Slot[]): Slot[] {
+  const clean = slots.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && /^\d{2}:\d{2}$/.test(x.start) && x.title)
+    .sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+  return clean.map((x, i) => {
+    let end = x.end && /^\d{2}:\d{2}$/.test(x.end) ? x.end : undefined;
+    if (!end) { const nx = clean[i + 1]; end = nx && nx.day === x.day ? nx.start : addMinutes(x.start, 60); }
+    return { ...x, end };
+  });
+}
+const addMinutes = (hhmm: string, m: number) => { const [h, mi] = hhmm.split(':').map(Number); const t = (h * 60 + mi + m) % (24 * 60); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+
+app.get('/api/program', async c => c.json({ program: await getProgram(c.env.DB), tz: 'Europe/Rome' }));
+
+// ---------------------------------------------------------------- Domande e risposte
+const guestIdentity = async (c: Context<App>, fallback: string) => {
+  const g = await guestFromCookie(c);
+  return { guestId: g?.id ?? null, author: g ? `${g.first_name} ${g.last_name}` : String(fallback || '').trim().slice(0, 60) };
+};
+app.get('/api/questions', async c => {
+  const { results } = await c.env.DB.prepare('SELECT id, author, text, answer, answered, created_at FROM questions WHERE hidden = 0 ORDER BY id DESC LIMIT 200').all();
+  return c.json(results);
+});
+app.post('/api/questions', async c => {
+  const b = await c.req.json<{ text?: string; author?: string }>().catch(() => ({} as any));
+  const text = String(b.text ?? '').trim().slice(0, 500);
+  if (text.length < 3) return c.json({ error: 'text_required' }, 400);
+  const who = await guestIdentity(c, b.author ?? '');
+  // anti-spam leggero: max 10 domande l'ora per persona/telefono
+  const key = who.guestId != null ? `g${who.guestId}` : (c.req.header('cf-connecting-ip') || 'anon');
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM questions WHERE (guest_id = ? OR author = ?) AND created_at >= datetime('now', '-1 hour')").bind(who.guestId, key).first<{ n: number }>();
+  if ((recent?.n ?? 0) >= 10) return c.json({ error: 'too_many' }, 429);
+  const r = await c.env.DB.prepare('INSERT INTO questions (guest_id, author, text) VALUES (?, ?, ?)').bind(who.guestId, who.author || 'Ospite', text).run();
+  return c.json({ id: r.meta.last_row_id });
+});
+
+// ---------------------------------------------------------------- Foto (archiviate nel database, ridimensionate dal telefono)
+const MAX_PHOTO = 1_800_000, MAX_THUMB = 200_000;
+app.get('/api/photos', async c => {
+  const { results } = await c.env.DB.prepare('SELECT id, author, width, height, size, created_at FROM photos WHERE hidden = 0 ORDER BY id DESC LIMIT 500').all();
+  return c.json(results);
+});
+const servePhoto = async (c: Context<App>, column: 'data' | 'thumb') => {
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare(`SELECT ${column} AS blob, mime, hidden FROM photos WHERE id = ?`).bind(id).first<{ blob: unknown; mime: string; hidden: number }>();
+  if (!row || !row.blob) return c.json({ error: 'not_found' }, 404);
+  // D1 può restituire il BLOB come ArrayBuffer oppure come array di numeri: normalizziamo in byte veri.
+  const b = row.blob as any;
+  const bytes: Uint8Array = b instanceof ArrayBuffer ? new Uint8Array(b) : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : Array.isArray(b) ? Uint8Array.from(b) : new Uint8Array(0);
+  if (!bytes.length) return c.json({ error: 'not_found' }, 404);
+  return new Response(bytes, { headers: { 'content-type': row.mime || 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable', 'content-length': String(bytes.length) } });
+};
+app.get('/api/photos/:id/full', c => servePhoto(c, 'data'));
+app.get('/api/photos/:id/thumb', c => servePhoto(c, 'thumb'));
+app.post('/api/photos', async c => {
+  const form = await c.req.parseBody().catch(() => null);
+  if (!form) return c.json({ error: 'bad_request' }, 400);
+  const file = form['photo'], thumb = form['thumb'];
+  if (!(file instanceof File)) return c.json({ error: 'photo_required' }, 400);
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return c.json({ error: 'unsupported_type' }, 415);
+  if (file.size > MAX_PHOTO) return c.json({ error: 'too_large', max: MAX_PHOTO }, 413);
+  const who = await guestIdentity(c, typeof form['author'] === 'string' ? form['author'] : '');
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE guest_id IS NOT NULL AND guest_id = ? AND created_at >= datetime('now', '-1 hour')").bind(who.guestId).first<{ n: number }>();
+  if ((recent?.n ?? 0) >= 60) return c.json({ error: 'too_many' }, 429);
+  const data = await file.arrayBuffer();
+  const th = thumb instanceof File && thumb.size <= MAX_THUMB ? await thumb.arrayBuffer() : null;
+  const w = Number(form['width']) || null, h = Number(form['height']) || null;
+  const r = await c.env.DB.prepare('INSERT INTO photos (guest_id, author, mime, size, width, height, data, thumb) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(who.guestId, who.author || 'Ospite', file.type, file.size, w, h, data, th).run();
+  await log(c.env.DB, 'photo', who.guestId, { id: r.meta.last_row_id, size: file.size });
+  return c.json({ id: r.meta.last_row_id });
+});
+
 // ---------------------------------------------------------------- API pubblica
 app.get('/api/config', async c => {
   const s = await getSettings(c.env.DB);
@@ -454,12 +559,15 @@ admin.get('/state', async c => {
     tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token, togetherId: x.together_id, selfRegistered: !!x.self_registered,
   }));
   const groups = await db.prepare('SELECT id, name FROM together_groups ORDER BY id').all<{ id: number; name: string }>();
+  const qa = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN answered = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS open FROM questions').first<{ n: number; open: number }>();
+  const ph = await db.prepare('SELECT COUNT(*) AS n FROM photos WHERE hidden = 0').first<{ n: number }>();
   return c.json({
     settings: s,
     tables: t.results.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) })),
     guests,
     dimensions: DIMENSIONS.map(d => ({ key: d.key, low: d.low.it, high: d.high.it })),
     together: groups.results.map(gr => ({ id: gr.id, name: gr.name, members: guests.filter(x => x.togetherId === gr.id).map(x => x.id) })),
+    counters: { questions: qa?.n ?? 0, openQuestions: qa?.open ?? 0, photos: ph?.n ?? 0 },
     stats: { guests: guests.length, consented: guests.filter(x => x.consent).length, done: guests.filter(x => x.done).length,
              seated: guests.filter(x => x.tableId != null).length, waiting: guests.filter(x => x.done && x.tableId == null).length,
              genders: Object.fromEntries(['M', 'F', ''].map(k => [k || 'nd', guests.filter(x => x.gender === k).length])) },
@@ -740,6 +848,39 @@ admin.get('/events', async c => {
   return c.json(results);
 });
 
+// ---- Programma
+admin.put('/program', async c => {
+  const b = await c.req.json<{ program?: Slot[] }>().catch(() => ({} as any));
+  if (!Array.isArray(b.program)) return c.json({ error: 'bad_request' }, 400);
+  const slots = normalizeProgram(b.program.map((x: Partial<Slot>) => ({ day: String(x.day ?? ''), start: String(x.start ?? ''), end: x.end ? String(x.end) : undefined,
+    title: String(x.title ?? '').slice(0, 120), place: String(x.place ?? '').slice(0, 80), address: String(x.address ?? '').slice(0, 120), note: String(x.note ?? '').slice(0, 300) })));
+  await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('program', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(slots)).run();
+  return c.json({ program: slots });
+});
+admin.post('/program/reset', async c => { await c.env.DB.prepare("DELETE FROM settings WHERE key = 'program'").run(); return c.json({ program: await getProgram(c.env.DB) }); });
+
+// ---- Domande
+admin.get('/questions', async c => c.json((await c.env.DB.prepare('SELECT * FROM questions ORDER BY id DESC LIMIT 500').all()).results));
+admin.patch('/questions/:id', async c => {
+  const id = Number(c.req.param('id'));
+  const b = await c.req.json<{ answered?: boolean; answer?: string; hidden?: boolean }>().catch(() => ({} as any));
+  const cur = await c.env.DB.prepare('SELECT * FROM questions WHERE id = ?').bind(id).first<any>();
+  if (!cur) return c.json({ error: 'not_found' }, 404);
+  await c.env.DB.prepare('UPDATE questions SET answered = ?, answer = ?, hidden = ? WHERE id = ?')
+    .bind(b.answered !== undefined ? (b.answered ? 1 : 0) : cur.answered, b.answer !== undefined ? String(b.answer).slice(0, 1000) : cur.answer, b.hidden !== undefined ? (b.hidden ? 1 : 0) : cur.hidden, id).run();
+  return c.json({ ok: true });
+});
+admin.delete('/questions/:id', async c => { await c.env.DB.prepare('DELETE FROM questions WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
+
+// ---- Foto
+admin.get('/photos', async c => c.json((await c.env.DB.prepare('SELECT id, guest_id, author, width, height, size, hidden, created_at FROM photos ORDER BY id DESC LIMIT 1000').all()).results));
+admin.patch('/photos/:id', async c => {
+  const b = await c.req.json<{ hidden?: boolean }>().catch(() => ({} as any));
+  await c.env.DB.prepare('UPDATE photos SET hidden = ? WHERE id = ?').bind(b.hidden ? 1 : 0, Number(c.req.param('id'))).run();
+  return c.json({ ok: true });
+});
+admin.delete('/photos/:id', async c => { await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
+
 // ---- Gruppi "stesso tavolo"
 admin.post('/together', async c => {
   const b = await c.req.json<{ name?: string }>().catch(() => ({} as any));
@@ -792,7 +933,7 @@ admin.post('/reset-all', async c => {
 admin.post('/wipe', async c => {
   const b = await c.req.json<{ confirm?: string }>().catch(() => ({} as any));
   if (b.confirm !== 'CANCELLA TUTTO') return c.json({ error: 'confirmation_required' }, 400);
-  await c.env.DB.batch([c.env.DB.prepare('DELETE FROM guests'), c.env.DB.prepare('DELETE FROM events'), c.env.DB.prepare('UPDATE tables SET seed_vector = NULL')]);
+  await c.env.DB.batch([c.env.DB.prepare('DELETE FROM guests'), c.env.DB.prepare('DELETE FROM events'), c.env.DB.prepare('DELETE FROM questions'), c.env.DB.prepare('DELETE FROM photos'), c.env.DB.prepare('UPDATE tables SET seed_vector = NULL')]);
   return c.json({ ok: true });
 });
 
