@@ -17,6 +17,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Originali delle foto in alta risoluzione. Per attivarli: dashboard Cloudflare → R2 → Create bucket "tavoli-foto",
+  // poi togliere il commento qui sotto e fare il deploy. Senza bucket l'app funziona lo stesso (solo versioni ridotte).
+  // "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "tavoli-foto" }],
   "vars": {
     "EVENT_NAME": "Danfoss Partner Meeting"
   },

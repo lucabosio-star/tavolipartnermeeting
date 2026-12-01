@@ -51,6 +51,17 @@ Stack: **Cloudflare Workers + D1 (SQLite) + Hono**, frontend statico senza build
 > Nota: il progetto è un **Worker con asset statici**, non un progetto "Pages".
 > Se su Cloudflare era stato creato un progetto Pages, crea invece un Worker importando il repo.
 
+## Foto in alta risoluzione (R2)
+
+La galleria conserva nel database una versione ridotta (1600 px) e un'anteprima. Per conservare anche gli **originali**:
+
+1. Dashboard Cloudflare → R2 Object Storage → Create bucket, nome `tavoli-foto` (10 GB gratuiti).
+2. In `wrangler.jsonc` togli il commento alla riga `r2_buckets` e fai il deploy.
+3. Da quel momento ogni foto caricata dalla webapp invia anche l'originale; in admin → Foto compare il link "Originale",
+   la stella per le migliori e "Scarica le migliori".
+
+Senza bucket tutto funziona lo stesso, con la sola versione ridotta.
+
 ## Sviluppo locale
 
 ```bash

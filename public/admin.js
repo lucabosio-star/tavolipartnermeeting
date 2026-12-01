@@ -313,13 +313,22 @@
 
   // ---------------- Foto
   async function renderPhotos() {
-    const ph = await api('/api/admin/photos');
-    const mb = (ph.reduce((n, p) => n + (p.size || 0), 0) / 1048576).toFixed(1);
-    $('#panel').innerHTML = `<div class="card"><h2>Foto caricate (${ph.length}, ${mb} MB)</h2><p class="muted">Nascondi una foto per toglierla dalla galleria senza cancellarla; elimina per rimuoverla del tutto.</p>
+    const { originals, photos: ph } = await api('/api/admin/photos');
+    const mb = (ph.reduce((n, p) => n + (p.size || 0), 0) / 1048576).toFixed(1), mbO = (ph.reduce((n, p) => n + (p.original_size || 0), 0) / 1048576).toFixed(0);
+    const starred = ph.filter(p => p.starred);
+    $('#panel').innerHTML = `<div class="card"><h2>Foto caricate (${ph.length}, ${mb} MB ridotte${originals ? `, ${mbO} MB di originali` : ''})</h2>
+      <p class="muted">${originals ? 'Gli originali in alta risoluzione sono conservati su R2: ogni foto ha il link "Originale". ' : '<b>Originali non attivi</b>: per conservarli in alta risoluzione crea il bucket R2 "tavoli-foto" nel dashboard Cloudflare e attiva il binding (vedi README). Per ora si conserva la versione da 1600 px. '}Segna con ★ le foto migliori e scaricale tutte insieme. Nascondi toglie dalla galleria senza cancellare; elimina rimuove tutto.</p>
+      <div class="row"><button class="btn small" id="dlStar" ${starred.length ? '' : 'disabled'}>⬇ Scarica le ${starred.length} migliori</button><button class="btn small secondary" id="dlAll">⬇ Scarica tutte (${ph.length})</button><span class="muted">Il browser scaricherà un file alla volta: consenti i download multipli se te lo chiede.</span></div>
       <div class="gallery admin-gallery">${ph.map(p => `<div class="ph ${p.hidden ? 'hiddenph' : ''}"><a href="/api/photos/${p.id}/full" target="_blank"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""></a>
-        <div class="phmeta">${esc(p.author)} · ${esc(p.created_at.slice(11, 16))}<br><label><input type="checkbox" data-phide="${p.id}" ${p.hidden ? 'checked' : ''}> nascosta</label> <button class="btn small secondary" data-pdel="${p.id}">🗑</button></div></div>`).join('') || '<p class="muted">Nessuna foto ancora.</p>'}</div></div>`;
-    $('#panel').querySelectorAll('input[data-phide]').forEach(i => i.onchange = async () => { await api(`/api/admin/photos/${i.dataset.phide}`, { method: 'PATCH', body: { hidden: i.checked } }); renderPhotos(); });
-    $('#panel').querySelectorAll('button[data-pdel]').forEach(b => b.onclick = async () => { if (!confirm('Eliminare la foto?')) return; await api(`/api/admin/photos/${b.dataset.pdel}`, { method: 'DELETE' }); renderPhotos(); });
+        <div class="phmeta"><button class="star ${p.starred ? 'on' : ''}" data-star="${p.id}" title="Tra le migliori">★</button> ${esc(p.author)} · ${esc(p.created_at.slice(11, 16))}${p.width ? ` · ${p.width}×${p.height}` : ''}<br>
+        <a href="/api/admin/photos/${p.id}/original">${p.original_key ? `Originale (${(p.original_size / 1048576).toFixed(1)} MB)` : 'Scarica (1600 px)'}</a> · <label><input type="checkbox" data-phide="${p.id}" ${p.hidden ? 'checked' : ''}> nascosta</label> <button class="btn small secondary" data-pdel="${p.id}">🗑</button></div></div>`).join('') || '<p class="muted">Nessuna foto ancora.</p>'}</div></div>`;
+    const p = $('#panel');
+    p.querySelectorAll('button[data-star]').forEach(b => b.onclick = async () => { await api(`/api/admin/photos/${b.dataset.star}`, { method: 'PATCH', body: { starred: !b.classList.contains('on') } }); renderPhotos(); });
+    p.querySelectorAll('input[data-phide]').forEach(i => i.onchange = async () => { await api(`/api/admin/photos/${i.dataset.phide}`, { method: 'PATCH', body: { hidden: i.checked } }); renderPhotos(); });
+    p.querySelectorAll('button[data-pdel]').forEach(b => b.onclick = async () => { if (!confirm('Eliminare la foto (anche l’originale)?')) return; await api(`/api/admin/photos/${b.dataset.pdel}`, { method: 'DELETE' }); renderPhotos(); });
+    const downloadAll = list => { let i = 0; const next = () => { if (i >= list.length) { toast('Download avviati: ' + list.length); return; } const a = document.createElement('a'); a.href = `/api/admin/photos/${list[i].id}/original`; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); i++; setTimeout(next, 1200); }; next(); };
+    $('#dlStar').onclick = () => downloadAll(starred);
+    $('#dlAll').onclick = () => { if (confirm(`Scaricare tutte le ${ph.length} foto?`)) downloadAll(ph); };
   }
 
   async function renderLog() {
