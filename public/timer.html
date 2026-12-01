@@ -47,12 +47,12 @@
 const $ = s => document.querySelector(s);
 const preview = new URLSearchParams(location.search).has('preview');
 if (preview) document.body.classList.add('hidefs');
-let state = { mode: 'agenda', warnMin: 5 }, program = [], skew = 0, agendaIdx = null;
+let state = { mode: 'agenda', warnMin: 5 }, program = [], skew = 0, agendaIdx = null, bootAt = null;
 const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
 const pad = n => String(n).padStart(2, '0');
 const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (neg ? '−' : '') + (h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`); };
 async function sync() {
-  try { const r = await fetch('/api/timer', { cache: 'no-store' }); const d = await r.json(); state = d.state || state; program = d.program || []; skew = d.now - Date.now(); agendaIdx = Number.isInteger(d.agendaIndex) ? d.agendaIndex : null; } catch (e) {}
+  try { const r = await fetch('/api/timer', { cache: 'no-store' }); const d = await r.json(); state = d.state || state; program = d.program || []; skew = d.now - Date.now(); if (bootAt == null) bootAt = d.now; agendaIdx = Number.isInteger(d.agendaIndex) ? d.agendaIndex : null; } catch (e) {}
 }
 function slots() { return program.map((s, i) => ({ ...s, i, from: slotDate(s.day, s.start), to: slotDate(s.day, s.end) })); }
 function paint() {
@@ -88,6 +88,13 @@ $('#fs').onclick = () => { document.documentElement.requestFullscreen?.(); keepA
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('hidefs'); });
 sync().then(() => { paint(); keepAwake(); });
 setInterval(sync, 2000); setInterval(paint, 200);
+// Aggiornamento automatico dello schermo: si ricarica da solo se esce una versione nuova della pagina
+// (controllo ogni minuto) o se l'admin preme "Ricarica schermo" (state.reloadAt dopo l'apertura).
+let bootHtml = null;
+const pageText = () => fetch('/timer', { cache: 'no-store' }).then(r => r.ok ? r.text() : null).catch(() => null);
+pageText().then(t => { bootHtml = t; });
+setInterval(async () => { const t = await pageText(); if (bootHtml && t && t !== bootHtml) location.reload(); }, 60000);
+setInterval(() => { if (bootAt != null && state.reloadAt && state.reloadAt > bootAt) location.reload(); }, 2000);
 </script>
 </body>
 </html>
