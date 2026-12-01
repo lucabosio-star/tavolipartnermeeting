@@ -25,7 +25,10 @@
   body.hasmsg .big.small { font-size: 17vh; }
   .scr .next { margin-top: 1.8vh; font-size: 3.6vh; color: rgba(255,255,255,.68); min-height: 4vh; }
   body.timer.warn .next { color: rgba(0,0,0,.55); }
-  .scr .ft { display: flex; justify-content: flex-end; font-size: 2.4vh; opacity: .85; }
+  .scr .ft { display: flex; justify-content: space-between; align-items: flex-end; font-size: 2.4vh; opacity: .85; }
+  .scr .delay { font-size: 3.6vh; font-weight: 600; opacity: 1; }
+  .scr .delay.late { color: #fff; } body.timer.warn .delay.late { color: #1a1a1a; }
+  .scr .delay.early { opacity: .75; font-weight: 400; }
   .scr .ft b { font-weight: 600; }
   .fs { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1.5vh; background: rgba(255,255,255,.15); color: inherit; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; font-family: inherit; }
   body.hidefs .fs { display: none; }
@@ -40,7 +43,7 @@
   <div class="next" id="next"></div>
   <div class="big" id="big">--:--</div>
   <div class="msg" id="msg"></div>
-  <div class="ft"><span id="clock"></span></div>
+  <div class="ft"><span class="delay" id="delay"></span><span id="clock"></span></div>
 </div>
 <button class="fs" id="fs">⛶ Schermo intero</button>
 <script>
@@ -57,18 +60,18 @@ async function sync() {
 function slots() { return program.map((s, i) => ({ ...s, i, from: slotDate(s.day, s.start), to: slotDate(s.day, s.end) })); }
 function paint() {
   const now = Date.now() + skew; const all = slots();
-  let title = '', sub = '', remaining = null, next = '', cls = 'idle', msg = state.message || '';
+  let title = '', sub = '', remaining = null, next = '', cls = 'idle', msg = state.message || '', plannedEnd = null;
   $('#mode').textContent = state.mode === 'manual' ? 'telecomando' : 'agenda';
   if (state.mode === 'manual') {
     const dur = state.durationSec || 0;
     remaining = state.paused ? (state.pausedRemaining ?? dur) : dur - (now - (state.startedAt || now)) / 1000;
     const sl = state.slotIndex != null ? all[state.slotIndex] : null;
     title = state.title || (sl ? sl.title : 'Intervento'); sub = (sl ? `${sl.start}–${sl.end} · ` : '') + `durata ${fmt(dur)}` + (state.paused ? ' · IN PAUSA' : '');
-    const nx = sl ? all[sl.i + 1] : null; next = nx ? `Prossimo slot in agenda: ${nx.start} · ${nx.title}` : '';
+    const nx = sl ? all[sl.i + 1] : null; next = nx ? `Prossimo slot in agenda: ${nx.start} · ${nx.title}` : ''; if (sl && Number.isFinite(sl.to)) plannedEnd = sl.to;
   } else {
     // Slot agganciato dal server: resta questo (anche oltre l'orario) finché l'admin non preme "Slot successivo"
     const cur = agendaIdx != null ? all[agendaIdx] : null;
-    if (cur) { title = cur.title; sub = `${cur.start}–${cur.end}${cur.place ? ' · ' + cur.place : ''}`; remaining = (cur.to - now) / 1000; const nx = all[cur.i + 1]; next = nx ? `Prossimo slot in agenda: ${nx.start} · ${nx.title}` : ''; }
+    if (cur) { title = cur.title; sub = `${cur.start}–${cur.end}${cur.place ? ' · ' + cur.place : ''}`; remaining = (cur.to - now) / 1000; plannedEnd = cur.to; const nx = all[cur.i + 1]; next = nx ? `Prossimo slot in agenda: ${nx.start} · ${nx.title}` : ''; }
     else { const nx = all.find(s => s.from > now); if (nx) { title = `Prossimo: ${nx.title}`; sub = `${nx.start}${nx.place ? ' · ' + nx.place : ''}`; const d = (nx.from - now) / 1000; $('#big').textContent = d < 36000 ? fmt(d) : nx.start; cls = 'idle'; } else { title = 'Programma concluso'; $('#big').textContent = '—'; } }
   }
   if (remaining != null) {
@@ -78,6 +81,10 @@ function paint() {
   } else $('#big').classList.remove('small');
   document.body.className = `timer ${cls}` + (preview ? ' hidefs' : '') + (msg ? ' hasmsg' : '');
   $('#title').textContent = title; $('#sub').textContent = sub; $('#msg').textContent = msg; $('#next').textContent = next;
+  // Ritardo accumulato rispetto al programma: fine attesa dello slot in corso (adesso + residuo, o adesso se già
+  // scaduto) meno la fine prevista in agenda. Togliere minuti col telecomando lo riduce subito.
+  const dMin = plannedEnd != null && remaining != null ? Math.round((now + Math.max(remaining, 0) * 1000 - plannedEnd) / 60000) : 0;
+  const dl = $('#delay'); dl.textContent = dMin > 0 ? `Ritardo accumulato: +${dMin} min` : dMin < 0 ? `In anticipo di ${-dMin} min` : ''; dl.className = 'delay ' + (dMin > 0 ? 'late' : dMin < 0 ? 'early' : '');
   const d = new Date(now); $('#clock').innerHTML = `<b>${pad(d.getHours())}:${pad(d.getMinutes())}</b>`;
 }
 // Schermo sempre acceso (Wake Lock) e schermo intero
