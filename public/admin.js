@@ -54,7 +54,7 @@
     $('#reveal').onchange = e => saveSettings({ reveal: e.target.checked });
     $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); S = null; renderLogin(); };
     const openQ = S.counters?.openQuestions || 0;
-    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['domande', `Domande${openQ ? ` (${openQ})` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
+    const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['domande', `Domande${openQ ? ` (${openQ} da approvare)` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
     app.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="panel"></div>`;
     app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
     ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
@@ -298,13 +298,16 @@
   // ---------------- Domande
   async function renderQuestions() {
     const qs = await api('/api/admin/questions');
-    $('#panel').innerHTML = `<div class="card"><h2>Domande dagli ospiti</h2><p class="muted">Le domande visibili compaiono nella webapp. Scrivi una risposta per pubblicarla sotto la domanda, segna "gestita" quando è stata affrontata dal vivo, nascondi quelle non adatte.</p>
+    const pending = qs.filter(q => !q.approved && !q.hidden);
+    const sorted = [...pending, ...qs.filter(q => !(!q.approved && !q.hidden))];
+    $('#panel').innerHTML = `<div class="card"><h2>Domande dagli ospiti ${pending.length ? `<span class="tag">${pending.length} da approvare</span>` : ''}</h2><p class="muted">Una domanda nuova la vede solo chi l'ha scritta. Con <b>Approva</b> diventa visibile a tutti nella webapp; la risposta scritta qui compare sotto la domanda; "gestita" segna che è stata affrontata dal vivo; "nascosta" la toglie dalla webapp.</p>
       ${qs.length ? `<table class="list"><thead><tr><th>Quando</th><th>Chi</th><th>Domanda</th><th>Risposta pubblicata</th><th>Stato</th><th></th></tr></thead><tbody>
-      ${qs.map(q => `<tr class="${q.hidden ? 'muted' : ''}"><td style="white-space:nowrap">${esc(q.created_at.slice(5, 16))}</td><td>${esc(q.author)}</td><td style="max-width:360px">${esc(q.text)}</td>
+      ${sorted.map(q => `<tr class="${q.hidden ? 'muted' : ''} ${!q.approved && !q.hidden ? 'pendrow' : ''}"><td style="white-space:nowrap">${esc(q.created_at.slice(5, 16))}</td><td>${esc(q.author)}</td><td style="max-width:360px">${esc(q.text)}</td>
         <td><input type="text" data-ans="${q.id}" value="${esc(q.answer || '')}" placeholder="Risposta…" style="width:260px"></td>
-        <td><label><input type="checkbox" data-done="${q.id}" ${q.answered ? 'checked' : ''}> gestita</label> <label><input type="checkbox" data-hide="${q.id}" ${q.hidden ? 'checked' : ''}> nascosta</label></td>
+        <td style="white-space:nowrap">${q.approved ? '<span class="ok">✓ approvata</span>' : `<button class="btn small" data-approve="${q.id}">Approva</button>`} <label><input type="checkbox" data-done="${q.id}" ${q.answered ? 'checked' : ''}> gestita</label> <label><input type="checkbox" data-hide="${q.id}" ${q.hidden ? 'checked' : ''}> nascosta</label></td>
         <td><button class="btn small secondary" data-qdel="${q.id}">🗑</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nessuna domanda ancora.</p>'}</div>`;
     const p = $('#panel');
+    p.querySelectorAll('button[data-approve]').forEach(b => b.onclick = async () => { await api(`/api/admin/questions/${b.dataset.approve}`, { method: 'PATCH', body: { approved: true } }); toast('Approvata: ora è visibile a tutti'); await refresh(true); renderQuestions(); });
     p.querySelectorAll('input[data-ans]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.ans}`, { method: 'PATCH', body: { answer: i.value } }); toast('Risposta pubblicata'); });
     p.querySelectorAll('input[data-done]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.done}`, { method: 'PATCH', body: { answered: i.checked } }); await refresh(true); });
     p.querySelectorAll('input[data-hide]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.hide}`, { method: 'PATCH', body: { hidden: i.checked } }); toast(i.checked ? 'Nascosta' : 'Visibile'); });

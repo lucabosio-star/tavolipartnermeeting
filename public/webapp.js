@@ -3,23 +3,29 @@
   const I18N = {
     it: { live: 'Live', table: 'Il mio tavolo', qa: 'Domande', photos: 'Foto', info: 'Info',
       types: { marker: '', sessione: '', workshop: 'Workshop', qa: 'Q&A', pausa: 'Pausa', serale: 'Serata', facoltativo: 'Facoltativo' },
-      infoIntro: 'Luoghi, parcheggi, metro e contatti.', navGoogle: 'Naviga con Google Maps →', dress: 'Dress code: business casual', contact: 'Riferimento evento',
+      infoIntro: 'Luoghi, parcheggi, metro e contatti.',
+      installTitle: 'Salva l’app sul telefono', installText: 'Un tocco e la ritrovi nella schermata Home, a tutto schermo.', installBtn: 'Aggiungi alla Home', installLater: 'Non ora',
+      installIos: 'Su iPhone: tocca il pulsante Condividi <span class="iosshare">⎙</span> in basso e poi «Aggiungi alla schermata Home».', navGoogle: 'Naviga con Google Maps →', dress: 'Dress code: business casual', contact: 'Riferimento evento',
       now: 'In corso ora', next: 'Prossimo', later: 'Più tardi', done: 'Concluso', today: 'Oggi', navigate: 'Portami lì', noProgram: 'Programma in arrivo.',
       ended: 'Programma concluso. Grazie di essere stati con noi!', notStarted: n => `Si comincia tra ${n}`, elapsed: (a, b) => `${a} di ${b} min`,
       days: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'],
-      qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: la vede lo staff e, se utile a tutti, la risposta compare sotto.',
-      yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata, grazie!', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
-      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
+      qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: lo staff la legge e, se utile a tutti, la pubblica con la risposta.',
+      pendingApproval: 'In attesa di approvazione: la vedi solo tu', deleteQ: 'Elimina', deletedQ: 'Domanda eliminata',
+      yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata! La vedrai pubblicata appena lo staff la approva.', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
+      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, deletePhoto: 'Elimina la mia foto', deletedPhoto: 'Foto eliminata', zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
       error: 'Qualcosa è andato storto, riprova.', tooMany: 'Hai raggiunto il limite per ora, riprova più tardi.' },
     fr: { live: 'Live', table: 'Ma table', qa: 'Questions', photos: 'Photos', info: 'Infos',
       types: { marker: '', sessione: '', workshop: 'Atelier', qa: 'Q&R', pausa: 'Pause', serale: 'Soirée', facoltativo: 'Facultatif' },
-      infoIntro: 'Lieux, parkings, métro et contacts.', navGoogle: 'Naviguer avec Google Maps →', dress: 'Dress code : business casual', contact: 'Contact événement',
+      infoIntro: 'Lieux, parkings, métro et contacts.',
+      installTitle: 'Enregistre l’app sur ton téléphone', installText: 'Un geste et tu la retrouves sur l’écran d’accueil, en plein écran.', installBtn: 'Ajouter à l’accueil', installLater: 'Plus tard',
+      installIos: 'Sur iPhone : touche le bouton Partager <span class="iosshare">⎙</span> en bas, puis « Sur l’écran d’accueil ».', navGoogle: 'Naviguer avec Google Maps →', dress: 'Dress code : business casual', contact: 'Contact événement',
       now: 'En ce moment', next: 'À suivre', later: 'Plus tard', done: 'Terminé', today: 'Aujourd’hui', navigate: 'M’y emmener', noProgram: 'Programme à venir.',
       ended: 'Programme terminé. Merci d’avoir été avec nous !', notStarted: n => `On commence dans ${n}`, elapsed: (a, b) => `${a} sur ${b} min`,
       days: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
-      qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la voit et, si elle est utile à tous, la réponse apparaît en dessous.',
-      yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée, merci !', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
-      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
+      qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la lit et, si elle est utile à tous, la publie avec la réponse.',
+      pendingApproval: 'En attente d’approbation : toi seul la vois', deleteQ: 'Supprimer', deletedQ: 'Question supprimée',
+      yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée ! Elle sera publiée dès que le staff l’aura approuvée.', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
+      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, deletePhoto: 'Supprimer ma photo', deletedPhoto: 'Photo supprimée', zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
       error: 'Quelque chose a cloché, réessaie.', tooMany: 'Limite atteinte pour le moment, réessaie plus tard.' },
   };
   let lang = localStorage.getItem('lang') || ((navigator.language || 'it').toLowerCase().startsWith('fr') ? 'fr' : 'it');
@@ -45,7 +51,7 @@
   const showNav = (s, all) => !!(s.address || s.nav) && (s.type === 'serale' || all.filter(x => x.day === s.day)[0] === s);
   const typeBadge = s => { const l = t('types')[s.type || 'sessione']; return l ? `<span class="tbadge ${s.type}">${l}</span>` : ''; };
 
-  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); const hl = $('#homelink'); if (hl) hl.textContent = l === 'fr' ? '← Accueil' : '← Home'; window.TavoloGame.setLang(l); renderTabs(); render(); }
+  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); const hl = $('#homelink'); if (hl) hl.textContent = l === 'fr' ? '← Accueil' : '← Home'; window.TavoloGame.setLang(l); renderTabs(); render(); renderInstallBanner(); }
   const goHome = e => { e.preventDefault(); tab = 'live'; location.hash = 'live'; renderTabs(); render(); window.scrollTo(0, 0); };
   $('#homelink').onclick = goHome; $('#homehead').onclick = goHome;
   document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
@@ -131,7 +137,10 @@
       ${me ? `<p class="muted"><b>${esc(me.firstName)} ${esc(me.lastName)}</b></p>` : `<input type="text" id="qaName" placeholder="${t('yourName')}" value="${esc(savedName)}" autocomplete="name">`}
       <p></p><textarea id="qaText" rows="3" placeholder="${t('question')}" maxlength="500"></textarea><p></p>
       <button class="btn" id="qaSend">${t('send')}</button><p class="ok" id="qaMsg"></p></div>
-      <div class="card">${list.length ? list.map(q => `<div class="qitem"><div class="qtext">${esc(q.text)}</div><div class="qmeta">${esc(q.author || 'Ospite')} · ${q.created_at.slice(11, 16)}${q.answered && q.answer ? '' : q.answered ? ` · <span class="tag">${t('answered')}</span>` : ''}</div>${q.answer ? `<div class="qanswer"><b>${t('answered')}:</b> ${esc(q.answer)}</div>` : ''}</div>`).join('') : `<p class="muted">${t('noQa')}</p>`}</div>`;
+      <div class="card">${list.length ? list.map(q => `<div class="qitem ${q.mine && !q.approved ? 'pending' : ''}"><div class="qtext">${esc(q.text)}</div>
+        <div class="qmeta">${esc(q.author || 'Ospite')} · ${q.created_at.slice(11, 16)}${q.mine && !q.approved ? ` · <span class="tag pend">${t('pendingApproval')}</span>` : ''}${q.answered && !q.answer ? ` · <span class="tag">${t('answered')}</span>` : ''}${q.mine ? ` · <a href="#" class="qdel" data-qdel="${q.id}">${t('deleteQ')}</a>` : ''}</div>
+        ${q.answer && q.approved ? `<div class="qanswer"><b>${t('answered')}:</b> ${esc(q.answer)}</div>` : ''}</div>`).join('') : `<p class="muted">${t('noQa')}</p>`}</div>`;
+    app.querySelectorAll('a[data-qdel]').forEach(a => a.onclick = async e => { e.preventDefault(); if (!confirm(t('deleteQ') + '?')) return; try { await api(`/api/questions/${a.dataset.qdel}`, { method: 'DELETE' }); renderQa(); } catch (err) { alert(t('error')); } });
     $('#qaSend').onclick = async () => {
       const text = $('#qaText').value.trim(); const author = me ? '' : ($('#qaName')?.value || '').trim();
       if (text.length < 3) return;
@@ -150,8 +159,8 @@
       ${me ? '' : `<input type="text" id="phName" placeholder="${t('yourName')}" value="${esc(savedName)}" autocomplete="name"><p></p>`}
       <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><p class="muted" id="phMsg"></p>
       ${list.length ? `<button class="btn secondary" id="phZip">⬇ ${t('downloadAll')(list.length)}</button><p class="muted" id="zipMsg" style="margin-top:8px"></p>` : ''}</div>
-      <div class="gallery">${list.length ? list.map(p => `<a class="ph" href="#" data-id="${p.id}" title="${esc(p.author)}"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""><span>${esc(p.author)}</span></a>`).join('') : `<p class="muted">${t('noPhotos')}</p>`}</div>
-      <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><button class="btn small secondary" id="lbClose">${t('close')}</button></div>`;
+      <div class="gallery">${list.length ? list.map(p => `<a class="ph ${p.mine ? 'mine' : ''}" href="#" data-id="${p.id}" title="${esc(p.author)}"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""><span>${p.mine ? '● ' : ''}${esc(p.author)}</span></a>`).join('') : `<p class="muted">${t('noPhotos')}</p>`}</div>
+      <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><div class="row"><button class="btn small secondary" id="lbClose">${t('close')}</button><button class="btn small hidden" id="lbDel">🗑 ${t('deletePhoto')}</button></div></div>`;
     $('#phFile').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const author = me ? '' : ($('#phName')?.value || '').trim(); if (!me) localStorage.setItem('qaName', author);
@@ -191,7 +200,9 @@
       } catch (e) { msg.textContent = t('zipFail'); }
       zipBtn.disabled = false;
     };
-    app.querySelectorAll('.ph').forEach(a => a.onclick = ev => { ev.preventDefault(); const p = list.find(x => String(x.id) === a.dataset.id); $('#lbImg').src = `/api/photos/${p.id}/full`; $('#lbMeta').textContent = `${p.author} · ${p.created_at.slice(11, 16)}`; $('#lb').classList.remove('hidden'); });
+    let current = null;
+    app.querySelectorAll('.ph').forEach(a => a.onclick = ev => { ev.preventDefault(); const p = list.find(x => String(x.id) === a.dataset.id); current = p; $('#lbImg').src = `/api/photos/${p.id}/full`; $('#lbMeta').textContent = `${p.author} · ${p.created_at.slice(11, 16)}`; $('#lbDel').classList.toggle('hidden', !p.mine); $('#lb').classList.remove('hidden'); });
+    $('#lbDel').onclick = async () => { if (!current || !confirm(t('deletePhoto') + '?')) return; try { await api(`/api/photos/${current.id}`, { method: 'DELETE' }); $('#lb').classList.add('hidden'); renderPhotos(); } catch (e) { alert(t('error')); } };
     $('#lbClose').onclick = () => $('#lb').classList.add('hidden'); $('#lb').onclick = e => { if (e.target.id === 'lb') $('#lb').classList.add('hidden'); };
   }
   // Ridimensiona sul telefono: piena 1600px (JPEG 0.82), anteprima 400px.
@@ -220,9 +231,28 @@
     app.innerHTML = `<div class="card"><h1>${t('info')}</h1><p class="muted">${t('infoIntro')}</p><p>👔 ${t('dress')}</p><p class="muted">${t('contact')}: Lorenzo Colombo · <a href="mailto:lorenzo.colombo@danfoss.com">lorenzo.colombo@danfoss.com</a></p></div>${partner}`;
   }
 
+  // ---------------------------------------------------------------- installazione come app (banner iniziale)
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; renderInstallBanner(); });
+  window.addEventListener('appinstalled', () => { localStorage.setItem('installDismissed', 'done'); $('#installBanner').classList.add('hidden'); });
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  function renderInstallBanner() {
+    const el = $('#installBanner'); if (!el) return;
+    if (isStandalone() || localStorage.getItem('installDismissed')) { el.classList.add('hidden'); return; }
+    const canPrompt = !!deferredInstall;
+    el.className = 'install';
+    el.innerHTML = `<img src="/img/icon-192.png" alt=""><div class="install-body"><b>${t('installTitle')}</b><div class="muted">${canPrompt ? t('installText') : isIos() ? t('installIos') : t('installText')}</div>
+      <div class="row" style="margin:8px 0 0">${canPrompt ? `<button class="btn small" id="installGo">${t('installBtn')}</button>` : ''}<button class="btn small secondary" id="installLater">${t('installLater')}</button></div></div>`;
+    const go = $('#installGo'); if (go) go.onclick = async () => { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => null); deferredInstall = null; if (r && r.outcome === 'accepted') localStorage.setItem('installDismissed', 'done'); el.classList.add('hidden'); };
+    $('#installLater').onclick = () => { localStorage.setItem('installDismissed', String(Date.now())); el.classList.add('hidden'); };
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
   // ---------------------------------------------------------------- avvio
   (async () => {
     try { const [p, m, cfg] = await Promise.all([api('/api/program'), api('/api/me?locale=' + lang), api('/api/config')]); program = p.program || []; me = m.guest; config = cfg || {}; } catch (e) {}
     setLang(lang);
+    renderInstallBanner();
   })();
 })();

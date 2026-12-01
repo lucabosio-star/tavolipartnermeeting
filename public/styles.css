@@ -229,3 +229,13 @@ label.btn { text-align: center; }
 .admin-gallery .ph { position: relative; }
 .admin-gallery .pick { position: absolute; top: 6px; left: 6px; z-index: 2; background: rgba(255,255,255,.9); border-radius: 6px; padding: 2px 4px; line-height: 0; }
 .admin-gallery .pick input { width: 18px; height: 18px; accent-color: var(--red); }
+.qitem.pending { background: var(--g4); margin: 0 -8px; padding: 12px 8px; border-radius: 6px; }
+.tag.pend { background: #fff; color: var(--g1); border: 1px solid var(--g2); font-weight: 400; }
+.qdel { color: var(--g1); }
+.pendrow td { background: #fff8e6; }
+.gallery .ph.mine { outline: 2px solid var(--red); outline-offset: -2px; }
+.lightbox .row { justify-content: center; }
+.install { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--g3); border-left: 3px solid var(--red); padding: 12px; margin: 0 0 16px; background: var(--g4); border-radius: 6px; }
+.install img { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+.install-body { font-size: 13px; line-height: 1.4; }
+.iosshare { display: inline-block; border: 1px solid var(--g1); border-radius: 4px; padding: 0 4px; font-size: 12px; line-height: 1.3; }
