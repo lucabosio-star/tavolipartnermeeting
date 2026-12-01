@@ -186,13 +186,33 @@ app.get('/api/program', async c => {
 // ---------------------------------------------------------------- Timer per lo speaker
 // Stato condiviso tra lo schermo (/timer) e il telecomando (admin). mode 'agenda' = segue il programma;
 // 'manual' = conto alla rovescia impostato dall'admin (slot scelto, durata, avvio/pausa).
-interface TimerState { mode: 'agenda' | 'manual'; slotIndex?: number; title?: string; durationSec?: number; startedAt?: number; paused?: boolean; pausedRemaining?: number; warnMin: number; message?: string; updatedAt: number }
+interface TimerState { mode: 'agenda' | 'manual'; slotIndex?: number; title?: string; durationSec?: number; startedAt?: number; paused?: boolean; pausedRemaining?: number; warnMin: number; message?: string; anchorAt?: number; updatedAt: number }
 const DEFAULT_TIMER: TimerState = { mode: 'agenda', warnMin: 5, updatedAt: 0 };
 async function getTimer(db: D1Database): Promise<TimerState> {
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'timer'").first<{ value: string }>();
   return row ? { ...DEFAULT_TIMER, ...parseJson<Partial<TimerState>>(row.value, {}) } : DEFAULT_TIMER;
 }
-app.get('/api/timer', async c => c.json({ state: await getTimer(c.env.DB), program: await getProgram(c.env.DB), now: Date.now() }));
+/**
+ * Slot mostrato in modalità agenda. Lo schermo NON avanza da solo: si aggancia a uno slot e ci resta (anche oltre
+ * l'orario, in rosso) finché l'admin non preme "Slot successivo". Regola: lo slot in corso nel momento in cui l'admin
+ * ha premuto "Segui l'agenda" (anchorAt); altrimenti il primo slot della giornata partito dopo quel momento.
+ * Si considera solo la giornata odierna (ora di Torino), così ogni mattina riparte da solo con il primo slot.
+ */
+function agendaSlotIndex(program: Slot[], state: TimerState, now: number): number | null {
+  const t = (d: string, h: string) => Date.parse(`${d}T${h}:00+01:00`);
+  const today = new Date(now + 3600_000).toISOString().slice(0, 10);
+  const anchor = state.anchorAt || 0;
+  const todays = program.map((sl, i) => ({ i, day: sl.day, from: t(sl.day, sl.start), to: sl.end ? t(sl.day, sl.end) : NaN })).filter(x => x.day === today && Number.isFinite(x.to)).sort((a, b) => a.from - b.from);
+  const liveAtAnchor = todays.find(x => x.from <= anchor && anchor < x.to && x.from <= now);
+  if (liveAtAnchor) return liveAtAnchor.i;
+  const started = todays.find(x => x.from > anchor && x.from <= now);
+  return started ? started.i : null;
+}
+app.get('/api/timer', async c => {
+  const [state, program] = await Promise.all([getTimer(c.env.DB), getProgram(c.env.DB)]);
+  const now = Date.now();
+  return c.json({ state, program, now, agendaIndex: agendaSlotIndex(program, state, now) });
+});
 // ---------------------------------------------------------------- Domande e risposte
 const guestIdentity = async (c: Context<App>, fallback: string) => {
   const g = await guestFromCookie(c);
@@ -961,6 +981,7 @@ admin.put('/timer', async c => {
     pausedRemaining: Number.isFinite(b.pausedRemaining) ? Number(b.pausedRemaining) : undefined,
     warnMin: Number.isFinite(b.warnMin) ? Math.max(0, Math.min(60, Number(b.warnMin))) : cur.warnMin,
     message: b.message !== undefined ? String(b.message).slice(0, 160) : cur.message,
+    anchorAt: Number.isFinite(b.anchorAt) ? Number(b.anchorAt) : (cur.anchorAt || 0),
     updatedAt: Date.now(),
   };
   await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('timer', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(next)).run();

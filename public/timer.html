@@ -44,12 +44,12 @@
 const $ = s => document.querySelector(s);
 const preview = new URLSearchParams(location.search).has('preview');
 if (preview) document.body.classList.add('hidefs');
-let state = { mode: 'agenda', warnMin: 5 }, program = [], skew = 0;
+let state = { mode: 'agenda', warnMin: 5 }, program = [], skew = 0, agendaIdx = null;
 const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
 const pad = n => String(n).padStart(2, '0');
 const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (neg ? '−' : '') + (h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`); };
 async function sync() {
-  try { const r = await fetch('/api/timer', { cache: 'no-store' }); const d = await r.json(); state = d.state || state; program = d.program || []; skew = d.now - Date.now(); } catch (e) {}
+  try { const r = await fetch('/api/timer', { cache: 'no-store' }); const d = await r.json(); state = d.state || state; program = d.program || []; skew = d.now - Date.now(); agendaIdx = Number.isInteger(d.agendaIndex) ? d.agendaIndex : null; } catch (e) {}
 }
 function slots() { return program.map((s, i) => ({ ...s, i, from: slotDate(s.day, s.start), to: slotDate(s.day, s.end) })); }
 function paint() {
@@ -63,7 +63,8 @@ function paint() {
     title = state.title || (sl ? sl.title : 'Intervento'); sub = (sl ? `${sl.start}–${sl.end} · ` : '') + `durata ${fmt(dur)}` + (state.paused ? ' · IN PAUSA' : '');
     const nx = sl ? all[sl.i + 1] : null; next = nx ? `Prossimo: ${nx.start} ${nx.title}` : '';
   } else {
-    const cur = all.find(s => now >= s.from && now < s.to);
+    // Slot agganciato dal server: resta questo (anche oltre l'orario) finché l'admin non preme "Slot successivo"
+    const cur = agendaIdx != null ? all[agendaIdx] : null;
     if (cur) { title = cur.title; sub = `${cur.start}–${cur.end}${cur.place ? ' · ' + cur.place : ''}`; remaining = (cur.to - now) / 1000; const nx = all[cur.i + 1]; next = nx ? `Prossimo: ${nx.start} ${nx.title}` : ''; }
     else { const nx = all.find(s => s.from > now); if (nx) { title = `Prossimo: ${nx.title}`; sub = `${nx.start}${nx.place ? ' · ' + nx.place : ''}`; const d = (nx.from - now) / 1000; $('#big').textContent = d < 36000 ? fmt(d) : nx.start; cls = 'idle'; } else { title = 'Programma concluso'; $('#big').textContent = '—'; } }
   }
