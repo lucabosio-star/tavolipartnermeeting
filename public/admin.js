@@ -335,6 +335,8 @@
           <div class="tline"><input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda"><button class="btn small secondary" id="tMsgSave">Mostra</button><button class="btn small secondary" id="tMsgClear">Togli</button></div></div>
         <div class="tblock"><label for="tWarn">Giallo quando mancano</label>
           <div class="tline"><span class="tnum"><input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}"> min</span><button class="btn small secondary" id="tWarnSave">Salva</button></div></div>
+        <div class="tblock"><label>Schermo in sala</label>
+          <div class="tline"><button class="btn small secondary" id="tReload">⟳ Ricarica schermo</button><span class="muted" style="font-size:13px">Forza il refresh della pagina /timer sul PC (entro 2 secondi), utile dopo un aggiornamento.</span></div></div>
       </div>`;
     // Anteprima: l'iframe è sempre 1280×720 e viene scalato alla larghezza disponibile (anche su telefono).
     const fitPreview = () => { const box = $('.tpreview'); if (!box) return; const w = box.clientWidth; box.style.height = Math.round(w * 9 / 16) + 'px'; const f = box.querySelector('iframe'); if (f) f.style.transform = `scale(${w / 1280})`; };
@@ -372,6 +374,7 @@
     $('#tWarnSave').onclick = () => put({ warnMin: Number($('#tWarn').value) });
     $('#tMsgSave').onclick = () => put({ message: $('#tMsg').value.trim() });
     $('#tMsgClear').onclick = () => put({ message: '' });
+    $('#tReload').onclick = async () => { await put({ reloadAt: Date.now() }); toast('Lo schermo si ricarica entro 2 secondi'); };
     const tick = () => { const r = remainingNow(); $('#tstatus').textContent = state.mode === 'manual' ? `${state.title || ''} · ${r != null ? (r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)) : ''}${state.paused ? ' · in pausa' : ''}` : (agendaIdx != null ? `agenda · ${program[agendaIdx].title} · ${r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)}` : 'agenda · in attesa del primo slot della giornata'); };
     tick(); timerPoll = setInterval(tick, 1000);
   }
