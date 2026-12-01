@@ -276,10 +276,10 @@
 
   // ---------------- Programma
   async function renderProgram() {
-    const { program } = await api('/api/program');
+    const { program } = await api('/api/program?all=1');
     const sel = (f, v, opts) => `<select data-f="${f}">${opts.map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-    const TYPES = [['sessione', 'Sessione'], ['workshop', 'Workshop'], ['qa', 'Q&A'], ['pausa', 'Pausa'], ['serale', 'Serata'], ['facoltativo', 'Facoltativo'], ['marker', 'Inizio/fine']];
-    const row = (x, i) => `<tr data-i="${i}"><td><input type="date" data-f="day" value="${esc(x.day)}"></td><td><input type="time" data-f="start" value="${esc(x.start)}" style="width:92px"></td><td><input type="time" data-f="end" value="${esc(x.end || '')}" style="width:92px"></td>
+    const TRACKS = [['partner', 'Partner Meeting'], ['leadership', 'Leadership (solo timer)']], TYPES = [['sessione', 'Sessione'], ['workshop', 'Workshop'], ['qa', 'Q&A'], ['pausa', 'Pausa'], ['serale', 'Serata'], ['facoltativo', 'Facoltativo'], ['marker', 'Inizio/fine']];
+    const row = (x, i) => `<tr data-i="${i}"><td>${sel('track', x.track || 'partner', TRACKS)}</td><td><input type="date" data-f="day" value="${esc(x.day)}"></td><td><input type="time" data-f="start" value="${esc(x.start)}" style="width:92px"></td><td><input type="time" data-f="end" value="${esc(x.end || '')}" style="width:92px"></td>
       <td><input type="text" data-f="title" value="${esc(x.title)}" style="width:100%"></td><td>${sel('type', x.type || 'sessione', TYPES)}</td><td><input type="text" data-f="place" value="${esc(x.place || '')}" style="width:140px"></td><td><input type="text" data-f="address" value="${esc(x.address || '')}" style="width:170px" placeholder="Via…, Torino"></td>
       <td><input type="text" data-f="nav" value="${esc(x.nav || '')}" style="width:120px" placeholder="https://…maps…"></td><td><input type="text" data-f="note" value="${esc(x.note || '')}" style="width:140px"></td><td><button class="btn small secondary" data-rm="${i}">🗑</button></td></tr>`;
     $('#panel').innerHTML = `<div class="card"><h2>Programma dell'evento</h2>
@@ -288,7 +288,7 @@
       <div class="scrollx"><table class="list" id="progTable"><thead><tr><th>Giorno</th><th>Inizio</th><th>Fine</th><th>Titolo</th><th>Tipo</th><th>Luogo</th><th>Indirizzo</th><th>Link navigazione</th><th>Nota</th><th></th></tr></thead><tbody>${program.map(row).join('')}</tbody></table></div>
       <p></p><div class="row"><button class="btn small secondary" id="progAdd">+ Aggiungi slot</button><button class="btn small" id="progSave">Salva programma</button><button class="btn small secondary" id="progReset">Ripristina quello dei badge</button></div></div>`;
     const read = () => [...$('#progTable tbody').querySelectorAll('tr')].map(tr => Object.fromEntries([...tr.querySelectorAll('input,select')].map(i => [i.dataset.f, i.value])));
-    $('#progAdd').onclick = () => { const cur = read(); const last = cur[cur.length - 1]; cur.push({ day: last?.day || '2026-12-02', start: last?.end || '', end: '', title: '', type: 'sessione', place: last?.place || '', address: last?.address || '', nav: last?.nav || '', note: '' }); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); };
+    $('#progAdd').onclick = () => { const cur = read(); const last = cur[cur.length - 1]; cur.push({ track: last?.track || 'partner', day: last?.day || '2026-12-02', start: last?.end || '', end: '', title: '', type: 'sessione', place: last?.place || '', address: last?.address || '', nav: last?.nav || '', note: '' }); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); };
     $('#progSave').onclick = async () => { try { await api('/api/admin/program', { method: 'PUT', body: { program: read() } }); toast('Programma salvato'); renderProgram(); } catch (e) { toast('Errore: ' + e.message); } };
     $('#progReset').onclick = async () => { if (!confirm('Ripristinare il programma stampato sui badge? Le modifiche andranno perse.')) return; await api('/api/admin/program/reset', { method: 'POST' }); toast('Ripristinato'); renderProgram(); };
     const bind = () => $('#panel').querySelectorAll('button[data-rm]').forEach(b => b.onclick = () => { const cur = read(); cur.splice(Number(b.dataset.rm), 1); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); });
@@ -299,7 +299,7 @@
   let timerPoll = null;
   async function renderTimer() {
     clearInterval(timerPoll);
-    const { state, program } = await api('/api/timer');
+    const { state, program } = await api('/api/timer');   // il timer vede tutto il programma, Leadership compreso
     const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
     const durOf = sl => Math.max(60, Math.round((slotDate(sl.day, sl.end) - slotDate(sl.day, sl.start)) / 1000));
     const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const m = Math.floor(sec / 60), s2 = sec % 60; return (neg ? '−' : '') + `${m}:${String(s2).padStart(2, '0')}`; };
@@ -318,7 +318,7 @@
           <button class="btn small secondary" id="tMinus">−1 min</button>
           <button class="btn small secondary" id="tPlus">+1 min</button>
         </div>
-        <div class="row">Avvia uno slot dell’agenda: <select id="tSlot" style="max-width:420px">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select> <button class="btn small" id="tStartSlot">▶ Avvia</button></div>
+        <div class="row">Avvia uno slot dell’agenda: <select id="tSlot" style="max-width:420px">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.track === 'leadership' ? 'L · ' : ''}${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select> <button class="btn small" id="tStartSlot">▶ Avvia</button></div>
         <div class="row">Oppure un intervento libero: <input type="text" id="tTitle" placeholder="Titolo (es. Relatore 2)" style="width:220px"> <input type="number" id="tMin" min="1" max="180" value="15" style="width:70px"> min <button class="btn small" id="tStartFree">▶ Avvia</button></div>
         <div class="row">Giallo quando mancano <input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}" style="width:60px"> min <button class="btn small secondary" id="tWarnSave">Salva</button>
           &nbsp; Messaggio sullo schermo: <input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda" style="width:220px"> <button class="btn small secondary" id="tMsgSave">Mostra</button> <button class="btn small secondary" id="tMsgClear">Togli</button></div>
