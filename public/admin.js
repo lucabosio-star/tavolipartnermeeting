@@ -116,7 +116,7 @@
     $('#panel').innerHTML = `
       <div class="row"><input type="text" id="f" placeholder="Filtra…" value="${esc(filter)}">
         <input type="text" id="nf" placeholder="Nome"><input type="text" id="nl" placeholder="Cognome"><input type="text" id="nc" placeholder="Azienda"><input type="text" id="nd" placeholder="Dipartimento (Danfoss)"><select id="ng"><option value="">Genere</option><option value="M">M</option><option value="F">F</option></select><button class="btn small" id="add">+ Aggiungi</button></div>
-      <div class="card" style="padding:0;overflow:auto;max-height:70vh"><table class="list"><thead><tr>${th('lastName', 'Cognome')}${th('firstName', 'Nome')}${th('company', 'Azienda')}${th('department', 'Dip.')}${th('gender', 'Genere')}${th('status', 'Stato')}${th('archetype', 'Archetipo')}${th('tableId', 'Tavolo')}${th('facilitatorTableId', 'Facilitatore di')}<th></th></tr></thead><tbody>
+      <div class="card scrollx" style="padding:0;max-height:70vh"><table class="list"><thead><tr>${th('lastName', 'Cognome')}${th('firstName', 'Nome')}${th('company', 'Azienda')}${th('department', 'Dip.')}${th('gender', 'Genere')}${th('status', 'Stato')}${th('archetype', 'Archetipo')}${th('tableId', 'Tavolo')}${th('facilitatorTableId', 'Facilitatore di')}<th></th></tr></thead><tbody>
       ${list.map(g => `<tr>
         <td><b>${esc(g.lastName)}</b>${g.selfRegistered ? ' <span class="tag self" title="Si è aggiunto da solo dall’app">aggiunto da sé</span>' : ''}</td><td>${esc(g.firstName)}</td><td>${esc(g.company)}</td><td><input type="text" data-dept="${g.id}" value="${esc(g.department)}" style="width:110px;font-size:12px;padding:4px 6px;border-radius:8px"></td>
         <td><select data-gender="${g.id}"><option value="" ${!g.gender ? 'selected' : ''}>—</option><option value="M" ${g.gender === 'M' ? 'selected' : ''}>M</option><option value="F" ${g.gender === 'F' ? 'selected' : ''}>F</option></select></td>
@@ -151,14 +151,14 @@
     $('#panel').innerHTML = `
       <div class="card"><h2>1. Tavoli</h2>
         <div class="row">Crea <input type="number" id="genN" min="1" max="99" value="${S.tables.length || 12}" style="width:70px"> tavoli da <input type="number" id="genC" min="1" max="50" value="${S.settings.default_capacity || 10}" style="width:70px"> posti <button class="btn small" id="gen">Genera mancanti</button></div>
-        <table class="list"><thead><tr><th>N.</th><th>Nome (tema del tavolo)</th><th>Posti</th><th>Facilitatore</th><th>Link personale per il test</th><th></th></tr></thead><tbody id="tbody">
+        <div class="scrollx"><table class="list"><thead><tr><th>N.</th><th>Nome (tema del tavolo)</th><th>Posti</th><th>Facilitatore</th><th>Link personale per il test</th><th></th></tr></thead><tbody id="tbody">
           ${S.tables.map(t => { const fac = S.guests.find(g => g.facilitatorTableId === t.id); return `<tr><td>${t.id}</td><td><input type="text" data-name="${t.id}" value="${esc(t.name)}" style="width:100%"></td><td><input type="number" data-cap="${t.id}" value="${t.capacity}" min="1" max="50" style="width:70px"></td>
             <td class="facell">${fac
               ? `<span class="facname">★ ${esc(fac.firstName)} ${esc(fac.lastName)} <small class="muted">${esc(fac.company)}</small></span> <button class="btn small secondary" data-facclear="${t.id}" title="Rimuovi facilitatore">✕</button>`
               : `<span class="facsearch"><input type="text" data-facq="${t.id}" placeholder="Cerca nome…" autocomplete="off"><div class="sugg hidden" data-facsugg="${t.id}"></div></span>`}</td>
             <td>${fac && fac.inviteToken ? `<button class="btn small secondary" data-copy="${fac.inviteToken}">📋 Copia link</button> <span class="muted">${fac.done ? '✓ test fatto' : 'test non ancora fatto'}</span>` : '<span class="muted">—</span>'}</td>
             <td><button class="btn small secondary" data-rm="${t.id}">🗑</button></td></tr>`; }).join('')}
-        </tbody></table>
+        </tbody></table></div>
         <p></p><button class="btn small" id="saveTables">Salva nomi e posti</button> <button class="btn small secondary" id="copyAll">📋 Copia tutti i link</button> <span class="muted">Un tavolo si elimina solo se vuoto; la capienza non può scendere sotto gli occupanti. Il facilitatore si salva subito alla selezione.</span>
         <p class="muted">Invia a ogni facilitatore il suo link personale via email: aprendolo salta la ricerca del nome e fa subito il test. Il suo profilo diventa il "seme" del tavolo, quindi è bene che lo faccia prima degli ospiti.</p></div>
 
@@ -285,7 +285,7 @@
     $('#panel').innerHTML = `<div class="card"><h2>Programma dell'evento</h2>
       <p class="muted">È quello mostrato nella Webapp (tab Live) con la barra del tempo. L'ora di fine, se vuota, coincide con l'inizio dello slot successivo dello stesso giorno. Se c'è un indirizzo, nella webapp compare "Portami lì" che apre la navigazione. Orario di Torino.</p>
       <p class="muted">Il pulsante "Portami lì" compare solo sul primo slot di ogni giornata e sugli slot di tipo "Serata" (il ristorante). Il campo "Link navigazione" sostituisce l'indirizzo per quel pulsante.</p>
-      <table class="list" id="progTable"><thead><tr><th>Giorno</th><th>Inizio</th><th>Fine</th><th>Titolo</th><th>Tipo</th><th>Luogo</th><th>Indirizzo</th><th>Link navigazione</th><th>Nota</th><th></th></tr></thead><tbody>${program.map(row).join('')}</tbody></table>
+      <div class="scrollx"><table class="list" id="progTable"><thead><tr><th>Giorno</th><th>Inizio</th><th>Fine</th><th>Titolo</th><th>Tipo</th><th>Luogo</th><th>Indirizzo</th><th>Link navigazione</th><th>Nota</th><th></th></tr></thead><tbody>${program.map(row).join('')}</tbody></table></div>
       <p></p><div class="row"><button class="btn small secondary" id="progAdd">+ Aggiungi slot</button><button class="btn small" id="progSave">Salva programma</button><button class="btn small secondary" id="progReset">Ripristina quello dei badge</button></div></div>`;
     const read = () => [...$('#progTable tbody').querySelectorAll('tr')].map(tr => Object.fromEntries([...tr.querySelectorAll('input,select')].map(i => [i.dataset.f, i.value])));
     $('#progAdd').onclick = () => { const cur = read(); const last = cur[cur.length - 1]; cur.push({ day: last?.day || '2026-12-02', start: last?.end || '', end: '', title: '', type: 'sessione', place: last?.place || '', address: last?.address || '', nav: last?.nav || '', note: '' }); $('#progTable tbody').innerHTML = cur.map(row).join(''); bind(); };
@@ -348,11 +348,11 @@
     const pending = qs.filter(q => !q.approved && !q.hidden);
     const sorted = [...pending, ...qs.filter(q => !(!q.approved && !q.hidden))];
     $('#panel').innerHTML = `<div class="card"><h2>Domande dagli ospiti ${pending.length ? `<span class="tag">${pending.length} da approvare</span>` : ''}</h2><p class="muted">Una domanda nuova la vede solo chi l'ha scritta. Con <b>Approva</b> diventa visibile a tutti nella webapp; la risposta scritta qui compare sotto la domanda; "gestita" segna che è stata affrontata dal vivo; "nascosta" la toglie dalla webapp.</p>
-      ${qs.length ? `<table class="list"><thead><tr><th>Quando</th><th>Chi</th><th>Domanda</th><th>Risposta pubblicata</th><th>Stato</th><th></th></tr></thead><tbody>
+      ${qs.length ? `<div class="scrollx"><table class="list"><thead><tr><th>Quando</th><th>Chi</th><th>Domanda</th><th>Risposta pubblicata</th><th>Stato</th><th></th></tr></thead><tbody>
       ${sorted.map(q => `<tr class="${q.hidden ? 'muted' : ''} ${!q.approved && !q.hidden ? 'pendrow' : ''}"><td style="white-space:nowrap">${esc(q.created_at.slice(5, 16))}</td><td>${esc(q.author)}</td><td style="max-width:360px">${esc(q.text)}</td>
         <td><input type="text" data-ans="${q.id}" value="${esc(q.answer || '')}" placeholder="Risposta…" style="width:260px"></td>
         <td style="white-space:nowrap">${q.approved ? '<span class="ok">✓ approvata</span>' : `<button class="btn small" data-approve="${q.id}">Approva</button>`} <label><input type="checkbox" data-done="${q.id}" ${q.answered ? 'checked' : ''}> gestita</label> <label><input type="checkbox" data-hide="${q.id}" ${q.hidden ? 'checked' : ''}> nascosta</label></td>
-        <td><button class="btn small secondary" data-qdel="${q.id}">🗑</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nessuna domanda ancora.</p>'}</div>`;
+        <td><button class="btn small secondary" data-qdel="${q.id}">🗑</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nessuna domanda ancora.</p>'}</div>`;
     const p = $('#panel');
     p.querySelectorAll('button[data-approve]').forEach(b => b.onclick = async () => { await api(`/api/admin/questions/${b.dataset.approve}`, { method: 'PATCH', body: { approved: true } }); toast('Approvata: ora è visibile a tutti'); await refresh(true); renderQuestions(); });
     p.querySelectorAll('input[data-ans]').forEach(i => i.onchange = async () => { await api(`/api/admin/questions/${i.dataset.ans}`, { method: 'PATCH', body: { answer: i.value } }); toast('Risposta pubblicata'); });
@@ -391,7 +391,7 @@
   async function renderLog() {
     const ev = await api('/api/admin/events');
     const names = new Map(S.guests.map(g => [g.id, `${g.firstName} ${g.lastName}`]));
-    $('#panel').innerHTML = `<div class="card" style="padding:0;overflow:auto;max-height:75vh"><table class="list"><thead><tr><th>Quando (UTC)</th><th>Evento</th><th>Persona</th><th>Dettaglio</th></tr></thead><tbody>
+    $('#panel').innerHTML = `<div class="card scrollx" style="padding:0;max-height:75vh"><table class="list"><thead><tr><th>Quando (UTC)</th><th>Evento</th><th>Persona</th><th>Dettaglio</th></tr></thead><tbody>
       ${ev.map(e => `<tr><td>${esc(e.at)}</td><td>${esc(e.kind)}</td><td>${esc(names.get(e.guest_id) || e.guest_id || '')}</td><td style="font-size:11px">${esc(e.detail || '')}</td></tr>`).join('')}</tbody></table></div>`;
   }
 

@@ -35,6 +35,15 @@
   .gfx .tip { position: fixed; z-index: 9; background: var(--ink); color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity .1s; white-space: nowrap; }
   .gfx .tip.show { opacity: 1; }
   .gfx .tip small { color: var(--g2); }
+  @media (max-width: 820px) {
+    .gfx .wrap { padding: 14px 12px 24px; }
+    .gfx .layout { grid-template-columns: 1fr; gap: 16px; }
+    .gfx .side { position: static; }
+    .gfx .pool { max-height: none; }
+    .gfx .floor { grid-template-columns: repeat(2, 1fr); gap: 4px; }
+    .gfx .legend { gap: 8px; font-size: 11px; }
+    .gfx .legend #stats { margin-left: 0; width: 100%; }
+  }
 </style>
 </head>
 <body class="gfx">

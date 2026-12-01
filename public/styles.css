@@ -242,3 +242,42 @@ label.btn { text-align: center; }
 .tpreview { width: 100%; max-width: 720px; aspect-ratio: 16/9; border: 1px solid var(--g3); border-radius: 6px; overflow: hidden; background: #000; }
 .tpreview iframe { width: 1280px; height: 720px; border: 0; transform-origin: 0 0; transform: scale(calc(720 / 1280)); pointer-events: none; }
 @media (max-width: 760px) { .tpreview iframe { transform: scale(calc((100vw - 48px) / 1280)); } }
+
+/* ---- admin da telefono ---- */
+.scrollx { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scrollx table.list { min-width: 640px; }
+.scrollx table.list th:first-child, .scrollx table.list td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+@media (max-width: 820px) {
+  .wrap.admin { padding: 12px 12px 40px; }
+  .admin header.top { flex-direction: column; align-items: stretch; gap: 8px; }
+  .admin header.top #sub { font-size: 13px; }
+  .admin #topActions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .admin #topActions .btn.small { padding: 7px 10px; font-size: 12px; }
+  .admin #topActions label { font-size: 12px !important; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -12px 14px; padding: 0 12px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { white-space: nowrap; padding: 10px 12px; font-size: 13px; }
+  .admin .row { gap: 6px; }
+  .admin input[type=text], .admin input[type=number], .admin input[type=password], .admin select, .admin textarea { font-size: 16px; }
+  .admin .row input[type=text], .admin .row select { max-width: 100%; }
+  .admin .btn.small { padding: 10px 12px; font-size: 13px; }
+  .admin .card { padding: 14px 0 16px; }
+  .grid { grid-template-columns: 1fr; }
+  .tpreview { max-width: none; }
+  .tpreview iframe { transform: scale(calc((100vw - 24px) / 1280)); }
+  .facsearch { min-width: 0; }
+  .toast { bottom: 16px; width: calc(100% - 32px); text-align: center; }
+  .admin-gallery { grid-template-columns: repeat(2, 1fr); }
+  #panel .row:has(#tAgenda) { display: grid; grid-template-columns: 1fr 1fr; }
+  #panel .row:has(#tAgenda) .btn { width: 100%; padding: 12px 8px; }
+  #panel .row:has(#tSlot) select, #panel .row:has(#tTitle) input[type=text] { width: 100% !important; max-width: none; }
+  #panel textarea { width: 100%; }
+}
+@media (max-width: 820px) {
+  .gfx .wrap { padding: 14px 12px 24px; }
+  .gfx .layout { grid-template-columns: 1fr; }
+  .gfx .side { position: static; }
+  .gfx .pool { max-height: none; }
+  .gfx .floor { grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .gfx .legend { gap: 8px; font-size: 11px; }
+}
