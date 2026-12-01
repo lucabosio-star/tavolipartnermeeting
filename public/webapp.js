@@ -7,7 +7,6 @@
       now: 'In corso ora', next: 'Prossimo', later: 'Più tardi', done: 'Concluso', today: 'Oggi', navigate: 'Portami lì', noProgram: 'Programma in arrivo.',
       ended: 'Programma concluso. Grazie di essere stati con noi!', notStarted: n => `Si comincia tra ${n}`, elapsed: (a, b) => `${a} di ${b} min`,
       days: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'],
-      tableIntro: 'Cinque domande, zero pensieri: scopri il tuo archetipo e il tavolo della cena. Chi ha già giocato ritrova il suo tavolo.', tableBtn: 'Trova il mio tavolo', tableAgain: 'Rivedi il mio tavolo',
       qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: la vede lo staff e, se utile a tutti, la risposta compare sotto.',
       yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata, grazie!', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
       photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
@@ -18,7 +17,6 @@
       now: 'En ce moment', next: 'À suivre', later: 'Plus tard', done: 'Terminé', today: 'Aujourd’hui', navigate: 'M’y emmener', noProgram: 'Programme à venir.',
       ended: 'Programme terminé. Merci d’avoir été avec nous !', notStarted: n => `On commence dans ${n}`, elapsed: (a, b) => `${a} sur ${b} min`,
       days: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
-      tableIntro: 'Cinq questions, zéro prise de tête : découvre ton archétype et ta table pour le dîner. Qui a déjà joué retrouve sa table.', tableBtn: 'Trouver ma table', tableAgain: 'Revoir ma table',
       qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la voit et, si elle est utile à tous, la réponse apparaît en dessous.',
       yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée, merci !', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
       photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
@@ -47,7 +45,7 @@
   const showNav = (s, all) => !!(s.address || s.nav) && (s.type === 'serale' || all.filter(x => x.day === s.day)[0] === s);
   const typeBadge = s => { const l = t('types')[s.type || 'sessione']; return l ? `<span class="tbadge ${s.type}">${l}</span>` : ''; };
 
-  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); const hl = $('#homelink'); if (hl) hl.textContent = l === 'fr' ? '← Accueil' : '← Home'; renderTabs(); render(); }
+  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); const hl = $('#homelink'); if (hl) hl.textContent = l === 'fr' ? '← Accueil' : '← Home'; window.TavoloGame.setLang(l); renderTabs(); render(); }
   const goHome = e => { e.preventDefault(); tab = 'live'; location.hash = 'live'; renderTabs(); render(); window.scrollTo(0, 0); };
   $('#homelink').onclick = goHome; $('#homehead').onclick = goHome;
   document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
@@ -57,7 +55,7 @@
     $('#tabbar').innerHTML = TABS.map(k => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span class="ic ${k === 'live' ? 'pulse' : ''}">${icons[k]}</span>${t(k)}</button>`).join('');
     $('#tabbar').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.tab; location.hash = tab; renderTabs(); render(); });
   }
-  function render() { clearInterval(timer); ({ live: renderLive, table: renderTable, qa: renderQa, photos: renderPhotos, info: renderInfo })[tab](); }
+  function render() { clearInterval(timer); window.TavoloGame.unmount(); ({ live: renderLive, table: renderTable, qa: renderQa, photos: renderPhotos, info: renderInfo })[tab](); }
 
   // ---------------------------------------------------------------- LIVE
   function renderLive() {
@@ -120,12 +118,9 @@
     paint(); timer = setInterval(paint, 1000);
   }
 
-  // ---------------------------------------------------------------- IL MIO TAVOLO
+  // ---------------------------------------------------------------- IL MIO TAVOLO (il gioco, dentro la webapp)
   function renderTable() {
-    const done = me && me.done;
-    app.innerHTML = `<div class="card"><h1>${t('table')}</h1><p class="muted">${t('tableIntro')}</p>
-      ${done && me.table ? `<div class="big-table"><div class="muted">${lang === 'fr' ? 'Ta table' : 'Il tuo tavolo'}</div><div class="n">${me.table.id}</div>${me.table.name ? `<div class="name">${esc(me.table.name)}</div>` : ''}</div>` : ''}
-      <a class="btn" href="/">${done ? t('tableAgain') : t('tableBtn')}</a></div>`;
+    window.TavoloGame.mount(app, { lang, onChange: g => { me = g; } });
   }
 
   // ---------------------------------------------------------------- DOMANDE
