@@ -226,3 +226,6 @@ label.btn { text-align: center; }
 .homelink:hover { color: var(--red); border-color: var(--red); }
 .lang { justify-content: space-between; }
 .homehead { text-decoration: none; color: inherit; display: block; }
+.admin-gallery .ph { position: relative; }
+.admin-gallery .pick { position: absolute; top: 6px; left: 6px; z-index: 2; background: rgba(255,255,255,.9); border-radius: 6px; padding: 2px 4px; line-height: 0; }
+.admin-gallery .pick input { width: 18px; height: 18px; accent-color: var(--red); }

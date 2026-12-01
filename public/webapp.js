@@ -9,7 +9,7 @@
       days: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'],
       qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: la vede lo staff e, se utile a tutti, la risposta compare sotto.',
       yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata, grazie!', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
-      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
+      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
       error: 'Qualcosa è andato storto, riprova.', tooMany: 'Hai raggiunto il limite per ora, riprova più tardi.' },
     fr: { live: 'Live', table: 'Ma table', qa: 'Questions', photos: 'Photos', info: 'Infos',
       types: { marker: '', sessione: '', workshop: 'Atelier', qa: 'Q&R', pausa: 'Pause', serale: 'Soirée', facoltativo: 'Facultatif' },
@@ -19,7 +19,7 @@
       days: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
       qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la voit et, si elle est utile à tous, la réponse apparaît en dessous.',
       yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée, merci !', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
-      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
+      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
       error: 'Quelque chose a cloché, réessaie.', tooMany: 'Limite atteinte pour le moment, réessaie plus tard.' },
   };
   let lang = localStorage.getItem('lang') || ((navigator.language || 'it').toLowerCase().startsWith('fr') ? 'fr' : 'it');
@@ -148,7 +148,8 @@
     const savedName = localStorage.getItem('qaName') || '';
     app.innerHTML = `<div class="card"><h1>${t('photos')}</h1><p class="muted">${t('photosIntro')}</p>
       ${me ? '' : `<input type="text" id="phName" placeholder="${t('yourName')}" value="${esc(savedName)}" autocomplete="name"><p></p>`}
-      <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><p class="muted" id="phMsg"></p></div>
+      <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><p class="muted" id="phMsg"></p>
+      ${list.length ? `<button class="btn secondary" id="phZip">⬇ ${t('downloadAll')(list.length)}</button><p class="muted" id="zipMsg" style="margin-top:8px"></p>` : ''}</div>
       <div class="gallery">${list.length ? list.map(p => `<a class="ph" href="#" data-id="${p.id}" title="${esc(p.author)}"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""><span>${esc(p.author)}</span></a>`).join('') : `<p class="muted">${t('noPhotos')}</p>`}</div>
       <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><button class="btn small secondary" id="lbClose">${t('close')}</button></div>`;
     $('#phFile').onchange = async e => {
@@ -169,6 +170,26 @@
         } catch (err) { $('#phMsg').textContent = err.status === 429 ? t('tooMany') : t('error'); }
       }
       setTimeout(renderPhotos, 600);
+    };
+    const zipBtn = $('#phZip');
+    if (zipBtn) zipBtn.onclick = async () => {
+      zipBtn.disabled = true; const msg = $('#zipMsg');
+      try {
+        if (!window.fflate) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/vendor/fflate.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+        const files = {}; let i = 0;
+        for (const p of list) {
+          msg.textContent = t('zipping')(++i, list.length);
+          const r = await fetch(`/api/photos/${p.id}/full`); if (!r.ok) continue;
+          const name = `foto-${String(p.id).padStart(4, '0')}-${(p.author || 'ospite').replace(/[^\w\-]+/g, '_').slice(0, 30)}.jpg`;
+          files[name] = [new Uint8Array(await r.arrayBuffer()), { level: 0 }];
+        }
+        const zipped = window.fflate.zipSync(files);
+        const blob = new Blob([zipped], { type: 'application/zip' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'partner-meeting-2026-foto.zip'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        msg.textContent = `${t('zipReady')} · ${(blob.size / 1048576).toFixed(0)} MB`;
+      } catch (e) { msg.textContent = t('zipFail'); }
+      zipBtn.disabled = false;
     };
     app.querySelectorAll('.ph').forEach(a => a.onclick = ev => { ev.preventDefault(); const p = list.find(x => String(x.id) === a.dataset.id); $('#lbImg').src = `/api/photos/${p.id}/full`; $('#lbMeta').textContent = `${p.author} · ${p.created_at.slice(11, 16)}`; $('#lb').classList.remove('hidden'); });
     $('#lbClose').onclick = () => $('#lb').classList.add('hidden'); $('#lb').onclick = e => { if (e.target.id === 'lb') $('#lb').classList.add('hidden'); };
