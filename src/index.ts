@@ -165,28 +165,59 @@ const guestIdentity = async (c: Context<App>, fallback: string) => {
   const g = await guestFromCookie(c);
   return { guestId: g?.id ?? null, author: g ? `${g.first_name} ${g.last_name}` : String(fallback || '').trim().slice(0, 60) };
 };
+// Chi scrive senza aver fatto il test viene riconosciuto da un cookie anonimo, così rivede ed elimina le sue domande.
+const QA_COOKIE = 'qa_token';
+const qaToken = (c: Context<App>) => { const v = getCookie(c, QA_COOKIE); return v && /^[a-f0-9]{16,64}$/.test(v) ? v : null; };
+/** Domande approvate dall'admin per tutti; le proprie, anche in attesa, solo a chi le ha scritte. */
 app.get('/api/questions', async c => {
-  const { results } = await c.env.DB.prepare('SELECT id, author, text, answer, answered, created_at FROM questions WHERE hidden = 0 ORDER BY id DESC LIMIT 200').all();
-  return c.json(results);
+  const g = await guestFromCookie(c); const tok = qaToken(c);
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, author, text, answer, answered, approved, hidden, guest_id, author_token, created_at FROM questions
+     WHERE (approved = 1 AND hidden = 0) OR (guest_id IS NOT NULL AND guest_id = ?1) OR (author_token IS NOT NULL AND author_token = ?2)
+     ORDER BY id DESC LIMIT 200`).bind(g?.id ?? null, tok).all<any>();
+  return c.json(results.map(q => ({ id: q.id, author: q.author, text: q.text, answer: q.answer, answered: q.answered, approved: q.approved, hidden: q.hidden, created_at: q.created_at,
+    mine: (g && q.guest_id === g.id) || (tok && q.author_token === tok) ? 1 : 0 })));
 });
 app.post('/api/questions', async c => {
   const b = await c.req.json<{ text?: string; author?: string }>().catch(() => ({} as any));
   const text = String(b.text ?? '').trim().slice(0, 500);
   if (text.length < 3) return c.json({ error: 'text_required' }, 400);
   const who = await guestIdentity(c, b.author ?? '');
+  let tok = qaToken(c);
+  if (!tok) { tok = randomToken(); setCookie(c, QA_COOKIE, tok, cookieOpts(c, 60 * 60 * 24 * 30)); }
   // anti-spam leggero: max 10 domande l'ora per persona/telefono
-  const key = who.guestId != null ? `g${who.guestId}` : (c.req.header('cf-connecting-ip') || 'anon');
-  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM questions WHERE (guest_id = ? OR author = ?) AND created_at >= datetime('now', '-1 hour')").bind(who.guestId, key).first<{ n: number }>();
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM questions WHERE ((guest_id IS NOT NULL AND guest_id = ?) OR author_token = ?) AND created_at >= datetime('now', '-1 hour')").bind(who.guestId, tok).first<{ n: number }>();
   if ((recent?.n ?? 0) >= 10) return c.json({ error: 'too_many' }, 429);
-  const r = await c.env.DB.prepare('INSERT INTO questions (guest_id, author, text) VALUES (?, ?, ?)').bind(who.guestId, who.author || 'Ospite', text).run();
-  return c.json({ id: r.meta.last_row_id });
+  const r = await c.env.DB.prepare('INSERT INTO questions (guest_id, author, text, author_token) VALUES (?, ?, ?, ?)').bind(who.guestId, who.author || 'Ospite', text, tok).run();
+  return c.json({ id: r.meta.last_row_id, pending: true });
+});
+/** L'autore può eliminare la propria domanda. */
+app.delete('/api/questions/:id', async c => {
+  const id = Number(c.req.param('id'));
+  const g = await guestFromCookie(c); const tok = qaToken(c);
+  const r = await c.env.DB.prepare('DELETE FROM questions WHERE id = ? AND ((guest_id IS NOT NULL AND guest_id = ?) OR (author_token IS NOT NULL AND author_token = ?))').bind(id, g?.id ?? null, tok).run();
+  if (r.meta.changes === 0) return c.json({ error: 'forbidden' }, 403);
+  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- Foto (archiviate nel database, ridimensionate dal telefono)
 const MAX_PHOTO = 1_800_000, MAX_THUMB = 200_000;
 app.get('/api/photos', async c => {
-  const { results } = await c.env.DB.prepare('SELECT id, author, width, height, size, created_at FROM photos WHERE hidden = 0 ORDER BY id DESC LIMIT 500').all();
-  return c.json(results);
+  const g = await guestFromCookie(c); const tok = qaToken(c);
+  const { results } = await c.env.DB.prepare('SELECT id, author, width, height, size, created_at, guest_id, owner_token FROM photos WHERE hidden = 0 ORDER BY id DESC LIMIT 500').all<any>();
+  return c.json(results.map(p => ({ id: p.id, author: p.author, width: p.width, height: p.height, size: p.size, created_at: p.created_at,
+    mine: (g && p.guest_id === g.id) || (tok && p.owner_token === tok) ? 1 : 0 })));
+});
+/** Chi ha caricato una foto può eliminarla (anche l'originale su R2). */
+app.delete('/api/photos/:id', async c => {
+  const id = Number(c.req.param('id'));
+  const g = await guestFromCookie(c); const tok = qaToken(c);
+  const row = await c.env.DB.prepare('SELECT id, original_key FROM photos WHERE id = ? AND ((guest_id IS NOT NULL AND guest_id = ?) OR (owner_token IS NOT NULL AND owner_token = ?))').bind(id, g?.id ?? null, tok).first<{ id: number; original_key: string | null }>();
+  if (!row) return c.json({ error: 'forbidden' }, 403);
+  if (row.original_key && c.env.PHOTOS) await c.env.PHOTOS.delete(row.original_key).catch(() => {});
+  await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
+  await log(c.env.DB, 'photo_delete_own', g?.id ?? null, { id });
+  return c.json({ ok: true });
 });
 const servePhoto = async (c: Context<App>, column: 'data' | 'thumb') => {
   const id = Number(c.req.param('id'));
@@ -213,8 +244,10 @@ app.post('/api/photos', async c => {
   const data = await file.arrayBuffer();
   const th = thumb instanceof File && thumb.size <= MAX_THUMB ? await thumb.arrayBuffer() : null;
   const w = Number(form['width']) || null, h = Number(form['height']) || null;
-  const r = await c.env.DB.prepare('INSERT INTO photos (guest_id, author, mime, size, width, height, data, thumb) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(who.guestId, who.author || 'Ospite', file.type, file.size, w, h, data, th).run();
+  let tok = qaToken(c);
+  if (!tok) { tok = randomToken(); setCookie(c, QA_COOKIE, tok, cookieOpts(c, 60 * 60 * 24 * 30)); }
+  const r = await c.env.DB.prepare('INSERT INTO photos (guest_id, author, mime, size, width, height, data, thumb, owner_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(who.guestId, who.author || 'Ospite', file.type, file.size, w, h, data, th, tok).run();
   await log(c.env.DB, 'photo', who.guestId, { id: r.meta.last_row_id, size: file.size });
   return c.json({ id: r.meta.last_row_id });
 });
@@ -592,7 +625,7 @@ admin.get('/state', async c => {
     tableId: x.table_id, assignedAt: x.assigned_at, assignedBy: x.assigned_by, locale: x.locale, inviteToken: x.invite_token, togetherId: x.together_id, selfRegistered: !!x.self_registered,
   }));
   const groups = await db.prepare('SELECT id, name FROM together_groups ORDER BY id').all<{ id: number; name: string }>();
-  const qa = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN answered = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS open FROM questions').first<{ n: number; open: number }>();
+  const qa = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN approved = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS open FROM questions').first<{ n: number; open: number }>();
   const ph = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN original_key IS NOT NULL THEN 1 ELSE 0 END) AS originals, SUM(starred) AS starred FROM photos WHERE hidden = 0').first<{ n: number; originals: number; starred: number }>();
   return c.json({
     settings: s,
@@ -897,11 +930,12 @@ admin.post('/program/reset', async c => { await c.env.DB.prepare("DELETE FROM se
 admin.get('/questions', async c => c.json((await c.env.DB.prepare('SELECT * FROM questions ORDER BY id DESC LIMIT 500').all()).results));
 admin.patch('/questions/:id', async c => {
   const id = Number(c.req.param('id'));
-  const b = await c.req.json<{ answered?: boolean; answer?: string; hidden?: boolean }>().catch(() => ({} as any));
+  const b = await c.req.json<{ answered?: boolean; answer?: string; hidden?: boolean; approved?: boolean }>().catch(() => ({} as any));
   const cur = await c.env.DB.prepare('SELECT * FROM questions WHERE id = ?').bind(id).first<any>();
   if (!cur) return c.json({ error: 'not_found' }, 404);
-  await c.env.DB.prepare('UPDATE questions SET answered = ?, answer = ?, hidden = ? WHERE id = ?')
-    .bind(b.answered !== undefined ? (b.answered ? 1 : 0) : cur.answered, b.answer !== undefined ? String(b.answer).slice(0, 1000) : cur.answer, b.hidden !== undefined ? (b.hidden ? 1 : 0) : cur.hidden, id).run();
+  await c.env.DB.prepare('UPDATE questions SET answered = ?, answer = ?, hidden = ?, approved = ? WHERE id = ?')
+    .bind(b.answered !== undefined ? (b.answered ? 1 : 0) : cur.answered, b.answer !== undefined ? String(b.answer).slice(0, 1000) : cur.answer,
+          b.hidden !== undefined ? (b.hidden ? 1 : 0) : cur.hidden, b.approved !== undefined ? (b.approved ? 1 : 0) : cur.approved, id).run();
   return c.json({ ok: true });
 });
 admin.delete('/questions/:id', async c => { await c.env.DB.prepare('DELETE FROM questions WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
