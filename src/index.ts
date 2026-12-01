@@ -854,7 +854,7 @@ admin.post('/rebalance', async c => {
     .map(x => ({ guestId: x.id, tableId: x.table_id!, vector: parseJson<number[] | null>(x.vector, null), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key), together: x.together_id }));
   const movable = g.results.filter(x => !(x.facilitator_table_id != null && x.table_id != null))
     .map(x => ({ guestId: x.id, vector: parseJson<number[]>(x.vector, []), group: x.group_key, gender: x.gender, internal: isInternal(x.group_key), together: x.together_id }));
-  const plan = rebalance(tables, fixed, movable, await weightsFrom(db, s));
+  const plan = rebalance(tables, fixed, movable, await weightsFrom(db, s), 10);
   const stmts = movable.map(m => plan.has(m.guestId)
     ? db.prepare("UPDATE guests SET table_id=?, assigned_at=datetime('now'), assigned_by='rebalance' WHERE id=?").bind(plan.get(m.guestId), m.guestId)
     : db.prepare('UPDATE guests SET table_id=NULL WHERE id=?').bind(m.guestId));
@@ -923,6 +923,19 @@ admin.delete('/photos/:id', async c => {
   await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
   return c.json({ ok: true });
 });
+/** Eliminazione in blocco (anche gli originali su R2). */
+admin.post('/photos/delete', async c => {
+  const b = await c.req.json<{ ids?: number[] }>().catch(() => ({} as any));
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter((n: number) => Number.isInteger(n)).slice(0, 500);
+  if (!ids.length) return c.json({ error: 'no_ids' }, 400);
+  const ph = `(${ids.map(() => '?').join(',')})`;
+  const rows = (await c.env.DB.prepare(`SELECT id, original_key FROM photos WHERE id IN ${ph}`).bind(...ids).all<{ id: number; original_key: string | null }>()).results;
+  if (c.env.PHOTOS) for (const r of rows) if (r.original_key) await c.env.PHOTOS.delete(r.original_key).catch(() => {});
+  await c.env.DB.prepare(`DELETE FROM photos WHERE id IN ${ph}`).bind(...ids).run();
+  await log(c.env.DB, 'admin_photos_delete', null, { count: rows.length });
+  return c.json({ deleted: rows.length });
+});
+
 /** Scarica l'originale in alta risoluzione (se presente), altrimenti la versione da 1600 px. */
 admin.get('/photos/:id/original', async c => {
   const id = Number(c.req.param('id'));
