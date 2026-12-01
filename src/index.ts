@@ -109,15 +109,33 @@ function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<
 
 // ---------------------------------------------------------------- Programma evento
 // Precaricato dall'agenda stampata sul retro dei badge; modificabile dall'admin (settings.program).
-export type Track = 'partner';
+export type Track = 'partner' | 'leadership';
 export type SlotType = 'marker' | 'sessione' | 'workshop' | 'qa' | 'pausa' | 'serale' | 'facoltativo';
 export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string; track?: Track; type?: SlotType; nav?: string }
 // Luoghi (dal brief): indirizzi corretti e link di navigazione ufficiali.
 const EATALY = { place: 'Eataly Lingotto', address: 'Via Ermanno Fenoglietti 14, 10126 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Eataly+Torino+Lingotto,+Via+Ermanno+Fenoglietti+14,+10126+Torino&travelmode=driving' };
 const OGR = { place: 'SNODO · OGR Torino', address: 'Corso Castelfidardo 22, 10128 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=OGR+Torino,+Corso+Castelfidardo+22,+10128+Torino&travelmode=driving' };
+const TC = { place: 'Training Center Danfoss Drives', address: 'Corso Enrico Tazzoli 221, 10137 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Danfoss,+Corso+Enrico+Tazzoli+221,+10137+Torino&travelmode=driving' };
+const SANCARLO = { place: 'Piazza San Carlo', address: 'Piazza San Carlo, Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Piazza+San+Carlo,+Torino&travelmode=walking' };
+const SAVONA = { place: 'Antico Ristorante Porto di Savona', address: 'Piazza Vittorio Veneto 2, 10123 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Antico+Ristorante+Porto+di+Savona,+Piazza+Vittorio+Veneto+2,+10123+Torino&travelmode=walking' };
 const PISTA = { place: 'Pista 500 · Lingotto', address: 'Via Nizza 262, Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Pista+500,+Via+Nizza+262,+Torino&travelmode=walking' };
 const P = (day: string, start: string, end: string | undefined, title: string, type: SlotType, loc: object, track: Track = 'partner', note?: string): Slot => ({ day, start, end, title, type, track, note, ...loc });
 const DEFAULT_PROGRAM: Slot[] = [
+  // ---- Partner Leadership Meeting (titolari + management): usato SOLO dal timer per lo speaker
+  P('2026-12-01', '12:00', '14:00', 'Pranzo (facoltativo)', 'facoltativo', TC, 'leadership'),
+  P('2026-12-01', '14:00', '14:30', 'Welcome e tour della sede Danfoss', 'sessione', TC, 'leadership'),
+  P('2026-12-01', '14:30', '15:30', 'Sales figures – Organizzazione Danfoss Drives Italia', 'sessione', TC, 'leadership'),
+  P('2026-12-01', '15:30', '16:30', 'Workshop – Academy & Training Center', 'workshop', TC, 'leadership'),
+  P('2026-12-01', '16:30', '16:45', 'Coffee break', 'pausa', TC, 'leadership'),
+  P('2026-12-01', '16:45', '17:30', 'Workshop – Sviluppo Vertical, approccio End User', 'workshop', TC, 'leadership'),
+  P('2026-12-01', '17:30', '17:45', 'Fine lavori', 'marker', TC, 'leadership'),
+  P('2026-12-01', '19:00', '20:00', 'Tour a piedi nel centro storico', 'serale', SANCARLO, 'leadership'),
+  P('2026-12-01', '20:00', '23:00', 'Cena · Antico Ristorante Porto di Savona', 'serale', SAVONA, 'leadership'),
+  P('2026-12-02', '08:30', '09:30', 'Workshop – Evoluzione del Partner Program e nuovo mindset', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '09:30', '10:30', 'Workshop – Lo stock come leva competitiva', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '10:30', '11:00', 'Coffee break', 'pausa', EATALY, 'leadership'),
+  P('2026-12-02', '11:00', '12:00', 'Workshop – Sfide 2027', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '12:00', '12:15', 'Fine lavori', 'marker', EATALY, 'leadership'),
   // ---- Partner Meeting (operativi)
   P('2026-12-02', '12:00', '12:15', 'Arrivo e registrazione', 'marker', EATALY, 'partner', 'All’ingresso prosegui dritto fino in fondo: scale e ascensore portano alla sala, segui «Meeting Danfoss»'),
   P('2026-12-02', '12:15', '13:30', 'Pranzo insieme', 'pausa', EATALY),
@@ -148,7 +166,7 @@ async function getProgram(db: D1Database): Promise<Slot[]> {
 /** Ordina e riempie l'ora di fine con l'inizio dello slot successivo dello stesso giorno (ultimo: +60 min). */
 function normalizeProgram(slots: Slot[]): Slot[] {
   const clean = slots.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && /^\d{2}:\d{2}$/.test(x.start) && x.title)
-    .map(x => ({ ...x, track: 'partner' as Track, type: (x.type || 'sessione') as SlotType }))
+    .map(x => ({ ...x, track: (x.track === 'leadership' ? 'leadership' : 'partner') as Track, type: (x.type || 'sessione') as SlotType }))
     .sort((a, b) => (a.track + a.day + a.start).localeCompare(b.track + b.day + b.start));
   return clean.map((x, i) => {
     let end = x.end && /^\d{2}:\d{2}$/.test(x.end) ? x.end : undefined;
@@ -158,7 +176,12 @@ function normalizeProgram(slots: Slot[]): Slot[] {
 }
 const addMinutes = (hhmm: string, m: number) => { const [h, mi] = hhmm.split(':').map(Number); const t = (h * 60 + mi + m) % (24 * 60); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
-app.get('/api/program', async c => c.json({ program: await getProgram(c.env.DB), tz: 'Europe/Rome' }));
+/** Programma per la webapp: solo Partner Meeting operativi. Con ?all=1 (admin, timer) anche il Leadership. */
+app.get('/api/program', async c => {
+  const all = c.req.query('all') === '1';
+  const program = (await getProgram(c.env.DB)).filter(x => all || x.track !== 'leadership');
+  return c.json({ program, tz: 'Europe/Rome' });
+});
 
 // ---------------------------------------------------------------- Timer per lo speaker
 // Stato condiviso tra lo schermo (/timer) e il telecomando (admin). mode 'agenda' = segue il programma;
