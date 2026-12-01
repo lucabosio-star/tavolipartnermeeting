@@ -10,7 +10,7 @@
       tableIntro: 'Cinque domande, zero pensieri: scopri il tuo archetipo e il tavolo della cena. Chi ha già giocato ritrova il suo tavolo.', tableBtn: 'Trova il mio tavolo', tableAgain: 'Rivedi il mio tavolo',
       qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: la vede lo staff e, se utile a tutti, la risposta compare sotto.',
       yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata, grazie!', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
-      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
+      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
       error: 'Qualcosa è andato storto, riprova.', tooMany: 'Hai raggiunto il limite per ora, riprova più tardi.' },
     fr: { live: 'Live', table: 'Ma table', qa: 'Questions', photos: 'Photos', info: 'Infos',
       types: { marker: '', sessione: '', workshop: 'Atelier', qa: 'Q&R', pausa: 'Pause', serale: 'Soirée', facoltativo: 'Facultatif' },
@@ -21,7 +21,7 @@
       tableIntro: 'Cinq questions, zéro prise de tête : découvre ton archétype et ta table pour le dîner. Qui a déjà joué retrouve sa table.', tableBtn: 'Trouver ma table', tableAgain: 'Revoir ma table',
       qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la voit et, si elle est utile à tous, la réponse apparaît en dessous.',
       yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée, merci !', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
-      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
+      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
       error: 'Quelque chose a cloché, réessaie.', tooMany: 'Limite atteinte pour le moment, réessaie plus tard.' },
   };
   let lang = localStorage.getItem('lang') || ((navigator.language || 'it').toLowerCase().startsWith('fr') ? 'fr' : 'it');
@@ -37,7 +37,7 @@
   };
   const TABS = ['live', 'table', 'qa', 'photos', 'info'];
   let tab = (location.hash || '').replace('#', '') || 'live'; if (!TABS.includes(tab)) tab = 'live';
-  let program = [], me = null, timer = null;
+  let program = [], me = null, timer = null, config = {};
 
   const TZ_OFFSET = '+01:00'; // Torino a dicembre (CET)
   const slotDate = (day, hhmm) => new Date(`${day}T${hhmm}:00${TZ_OFFSET}`);
@@ -160,7 +160,13 @@
         try {
           const { full, thumb, w, h } = await shrink(f);
           const fd = new FormData(); fd.append('photo', full, 'photo.jpg'); fd.append('thumb', thumb, 'thumb.jpg'); fd.append('width', w); fd.append('height', h); fd.append('author', author);
-          await api('/api/photos', { method: 'POST', body: fd }); n++; $('#phMsg').textContent = t('uploaded')(n);
+          const created = await api('/api/photos', { method: 'POST', body: fd }); n++; $('#phMsg').textContent = t('uploaded')(n);
+          // Originale in alta risoluzione, in un secondo passaggio: se fallisce resta comunque la versione ridotta.
+          if (config.originals && f.size <= 30_000_000) {
+            $('#phMsg').textContent = t('uploaded')(n) + ' · ' + t('uploadingHq');
+            await fetch(`/api/photos/${created.id}/original`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'image/jpeg' }, body: f }).catch(() => {});
+            $('#phMsg').textContent = t('uploaded')(n);
+          }
         } catch (err) { $('#phMsg').textContent = err.status === 429 ? t('tooMany') : t('error'); }
       }
       setTimeout(renderPhotos, 600);
@@ -196,7 +202,7 @@
 
   // ---------------------------------------------------------------- avvio
   (async () => {
-    try { const [p, m] = await Promise.all([api('/api/program'), api('/api/me?locale=' + lang)]); program = p.program || []; me = m.guest; } catch (e) {}
+    try { const [p, m, cfg] = await Promise.all([api('/api/program'), api('/api/me?locale=' + lang), api('/api/config')]); program = p.program || []; me = m.guest; config = cfg || {}; } catch (e) {}
     setLang(lang);
   })();
 })();

@@ -8,6 +8,7 @@ import { rankTables, rebalance, genderShares, DEFAULT_WEIGHTS, type TableState, 
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  PHOTOS?: R2Bucket;       // bucket R2 per gli originali (facoltativo)
   ADMIN_PASSWORD: string;
   SESSION_SECRET: string;
   EVENT_NAME?: string;
@@ -218,10 +219,35 @@ app.post('/api/photos', async c => {
   return c.json({ id: r.meta.last_row_id });
 });
 
+/** Originale in alta risoluzione (solo se il bucket R2 è configurato): corpo grezzo, max 30 MB. */
+const MAX_ORIGINAL = 30_000_000;
+app.post('/api/photos/:id/original', async c => {
+  if (!c.env.PHOTOS) return c.json({ error: 'originals_disabled' }, 404);
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT id, guest_id, created_at, original_key FROM photos WHERE id = ?').bind(id).first<{ id: number; guest_id: number | null; created_at: string; original_key: string | null }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  if (row.original_key) return c.json({ ok: true, already: true });
+  // Solo chi ha caricato la foto (stesso telefono) e solo entro un'ora dal caricamento.
+  const g = await guestFromCookie(c);
+  const ageOk = Date.now() - new Date(row.created_at.replace(' ', 'T') + 'Z').getTime() < 3600_000;
+  if (!ageOk || (row.guest_id != null && g?.id !== row.guest_id)) return c.json({ error: 'forbidden' }, 403);
+  const len = Number(c.req.header('content-length') || 0);
+  if (len > MAX_ORIGINAL) return c.json({ error: 'too_large' }, 413);
+  const type = (c.req.header('content-type') || 'image/jpeg').split(';')[0];
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(type)) return c.json({ error: 'unsupported_type' }, 415);
+  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : /heic|heif/.test(type) ? 'heic' : 'jpg';
+  const key = `photos/${id}.${ext}`;
+  const body = await c.req.arrayBuffer();
+  if (body.byteLength > MAX_ORIGINAL || body.byteLength < 1000) return c.json({ error: 'bad_size' }, 400);
+  await c.env.PHOTOS.put(key, body, { httpMetadata: { contentType: type } });
+  await c.env.DB.prepare('UPDATE photos SET original_key = ?, original_size = ? WHERE id = ?').bind(key, body.byteLength, id).run();
+  return c.json({ ok: true, size: body.byteLength });
+});
+
 // ---------------------------------------------------------------- API pubblica
 app.get('/api/config', async c => {
   const s = await getSettings(c.env.DB);
-  return c.json({ eventName: c.env.EVENT_NAME || 'Partner Meeting', locked: s.locked === '1', reveal: s.reveal !== '0', locale: pickLocale(c) });
+  return c.json({ eventName: c.env.EVENT_NAME || 'Partner Meeting', locked: s.locked === '1', reveal: s.reveal !== '0', locale: pickLocale(c), originals: !!c.env.PHOTOS });
 });
 
 app.get('/api/guests/search', async c => {
@@ -567,14 +593,14 @@ admin.get('/state', async c => {
   }));
   const groups = await db.prepare('SELECT id, name FROM together_groups ORDER BY id').all<{ id: number; name: string }>();
   const qa = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN answered = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS open FROM questions').first<{ n: number; open: number }>();
-  const ph = await db.prepare('SELECT COUNT(*) AS n FROM photos WHERE hidden = 0').first<{ n: number }>();
+  const ph = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN original_key IS NOT NULL THEN 1 ELSE 0 END) AS originals, SUM(starred) AS starred FROM photos WHERE hidden = 0').first<{ n: number; originals: number; starred: number }>();
   return c.json({
     settings: s,
     tables: t.results.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) })),
     guests,
     dimensions: DIMENSIONS.map(d => ({ key: d.key, low: d.low.it, high: d.high.it })),
     together: groups.results.map(gr => ({ id: gr.id, name: gr.name, members: guests.filter(x => x.togetherId === gr.id).map(x => x.id) })),
-    counters: { questions: qa?.n ?? 0, openQuestions: qa?.open ?? 0, photos: ph?.n ?? 0 },
+    counters: { questions: qa?.n ?? 0, openQuestions: qa?.open ?? 0, photos: ph?.n ?? 0, originals: ph?.originals ?? 0, starred: ph?.starred ?? 0, r2: !!c.env.PHOTOS },
     stats: { guests: guests.length, consented: guests.filter(x => x.consent).length, done: guests.filter(x => x.done).length,
              seated: guests.filter(x => x.tableId != null).length, waiting: guests.filter(x => x.done && x.tableId == null).length,
              genders: Object.fromEntries(['M', 'F', ''].map(k => [k || 'nd', guests.filter(x => x.gender === k).length])) },
@@ -881,13 +907,39 @@ admin.patch('/questions/:id', async c => {
 admin.delete('/questions/:id', async c => { await c.env.DB.prepare('DELETE FROM questions WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
 
 // ---- Foto
-admin.get('/photos', async c => c.json((await c.env.DB.prepare('SELECT id, guest_id, author, width, height, size, hidden, created_at FROM photos ORDER BY id DESC LIMIT 1000').all()).results));
+admin.get('/photos', async c => c.json({ originals: !!c.env.PHOTOS, photos: (await c.env.DB.prepare('SELECT id, guest_id, author, width, height, size, hidden, starred, original_key, original_size, created_at FROM photos ORDER BY id DESC LIMIT 1000').all()).results }));
 admin.patch('/photos/:id', async c => {
-  const b = await c.req.json<{ hidden?: boolean }>().catch(() => ({} as any));
-  await c.env.DB.prepare('UPDATE photos SET hidden = ? WHERE id = ?').bind(b.hidden ? 1 : 0, Number(c.req.param('id'))).run();
+  const b = await c.req.json<{ hidden?: boolean; starred?: boolean }>().catch(() => ({} as any));
+  const id = Number(c.req.param('id'));
+  const cur = await c.env.DB.prepare('SELECT hidden, starred FROM photos WHERE id = ?').bind(id).first<{ hidden: number; starred: number }>();
+  if (!cur) return c.json({ error: 'not_found' }, 404);
+  await c.env.DB.prepare('UPDATE photos SET hidden = ?, starred = ? WHERE id = ?').bind(b.hidden !== undefined ? (b.hidden ? 1 : 0) : cur.hidden, b.starred !== undefined ? (b.starred ? 1 : 0) : cur.starred, id).run();
   return c.json({ ok: true });
 });
-admin.delete('/photos/:id', async c => { await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
+admin.delete('/photos/:id', async c => {
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT original_key FROM photos WHERE id = ?').bind(id).first<{ original_key: string | null }>();
+  if (row?.original_key && c.env.PHOTOS) await c.env.PHOTOS.delete(row.original_key).catch(() => {});
+  await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+/** Scarica l'originale in alta risoluzione (se presente), altrimenti la versione da 1600 px. */
+admin.get('/photos/:id/original', async c => {
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT original_key, author, created_at, mime FROM photos WHERE id = ?').bind(id).first<{ original_key: string | null; author: string; created_at: string; mime: string }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  const safe = (row.author || 'ospite').replace(/[^\w\-]+/g, '_').slice(0, 30);
+  if (row.original_key && c.env.PHOTOS) {
+    const obj = await c.env.PHOTOS.get(row.original_key);
+    if (obj) {
+      const ext = row.original_key.split('.').pop();
+      return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType || 'image/jpeg', 'content-length': String(obj.size), 'content-disposition': `attachment; filename="foto-${String(id).padStart(4, '0')}-${safe}.${ext}"` } });
+    }
+  }
+  const r = await servePhoto(c, 'data');
+  r.headers.set('content-disposition', `attachment; filename="foto-${String(id).padStart(4, '0')}-${safe}-1600px.jpg"`);
+  return r;
+});
 
 // ---- Gruppi "stesso tavolo"
 admin.post('/together', async c => {
