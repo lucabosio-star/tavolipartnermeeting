@@ -108,30 +108,54 @@ function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<
 
 // ---------------------------------------------------------------- Programma evento
 // Precaricato dall'agenda stampata sul retro dei badge; modificabile dall'admin (settings.program).
-export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string }
-const EATALY = { place: 'Eataly Lingotto', address: 'Via Ermanno Fenoglietti 14, Torino' };
-const OGR = { place: 'SNODO · OGR Torino', address: 'Corso Castelfidardo 22, Torino' };
+export type Track = 'partner' | 'leadership';
+export type SlotType = 'marker' | 'sessione' | 'workshop' | 'qa' | 'pausa' | 'serale' | 'facoltativo';
+export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string; track?: Track; type?: SlotType; nav?: string }
+// Luoghi (dal brief): indirizzi corretti e link di navigazione ufficiali.
+const EATALY = { place: 'Eataly Lingotto', address: 'Via Ermanno Fenoglietti 14, 10126 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Eataly+Torino+Lingotto,+Via+Ermanno+Fenoglietti+14,+10126+Torino&travelmode=driving' };
+const OGR = { place: 'SNODO · OGR Torino', address: 'Corso Castelfidardo 22, 10128 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=OGR+Torino,+Corso+Castelfidardo+22,+10128+Torino&travelmode=driving' };
+const TC = { place: 'Training Center Danfoss Drives', address: 'Corso Enrico Tazzoli 221, 10137 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Danfoss,+Corso+Enrico+Tazzoli+221,+10137+Torino&travelmode=driving' };
+const SANCARLO = { place: 'Piazza San Carlo', address: 'Piazza San Carlo, Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Piazza+San+Carlo,+Torino&travelmode=walking' };
+const SAVONA = { place: 'Antico Ristorante Porto di Savona', address: 'Piazza Vittorio Veneto 2, 10123 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Antico+Ristorante+Porto+di+Savona,+Piazza+Vittorio+Veneto+2,+10123+Torino&travelmode=walking' };
+const PISTA = { place: 'Pista 500 · Lingotto', address: 'Via Nizza 262, Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Pista+500,+Via+Nizza+262,+Torino&travelmode=walking' };
+const P = (day: string, start: string, end: string | undefined, title: string, type: SlotType, loc: object, track: Track = 'partner', note?: string): Slot => ({ day, start, end, title, type, track, note, ...loc });
 const DEFAULT_PROGRAM: Slot[] = [
-  { day: '2026-12-02', start: '12:00', title: 'Arrivo e registrazione', ...EATALY },
-  { day: '2026-12-02', start: '12:15', title: 'Pranzo insieme', ...EATALY },
-  { day: '2026-12-02', start: '13:30', title: 'Benvenuto', ...EATALY },
-  { day: '2026-12-02', start: '13:45', title: 'Presentazione delle aziende partecipanti', ...EATALY },
-  { day: '2026-12-02', start: '15:30', title: 'Coffee break', ...EATALY },
-  { day: '2026-12-02', start: '16:00', title: 'Presentazione Gruppo Danfoss e nuova organizzazione', ...EATALY },
-  { day: '2026-12-02', start: '16:30', title: 'Il futuro per la distribuzione: iC5', ...EATALY },
-  { day: '2026-12-02', start: '17:00', title: 'Domande e risposte', ...EATALY },
-  { day: '2026-12-02', start: '17:30', end: '17:45', title: 'Fine lavori', ...EATALY },
-  { day: '2026-12-02', start: '20:00', end: '23:30', title: 'Cena', ...OGR },
-  { day: '2026-12-03', start: '08:30', title: 'Nuova organizzazione: strategia e attività in corso', ...EATALY },
-  { day: '2026-12-03', start: '09:30', title: 'Training Center e Formazione Tecnica', ...EATALY },
-  { day: '2026-12-03', start: '10:00', title: 'CSC Italia', ...EATALY },
-  { day: '2026-12-03', start: '10:30', title: 'Domande e risposte', ...EATALY },
-  { day: '2026-12-03', start: '11:00', title: 'Coffee break', ...EATALY },
-  { day: '2026-12-03', start: '11:30', title: 'Evoluzione del Service Italia', ...EATALY },
-  { day: '2026-12-03', start: '12:00', title: 'Growth mindset', ...EATALY },
-  { day: '2026-12-03', start: '12:30', title: 'Domande e risposte, conclusioni', ...EATALY },
-  { day: '2026-12-03', start: '13:00', title: 'Pranzo', ...EATALY },
-  { day: '2026-12-03', start: '14:30', end: '16:00', title: 'Visita alla Pista 500 (facoltativa)', place: 'Pista 500 · Lingotto', address: 'Via Nizza 262, Torino' },
+  // ---- Partner Leadership Meeting (titolari + management)
+  P('2026-12-01', '12:00', '14:00', 'Pranzo (facoltativo)', 'facoltativo', TC, 'leadership', 'Ritrovo al Training Center, poi a piedi in un ristorante vicino'),
+  P('2026-12-01', '14:00', '14:30', 'Welcome e tour della sede Danfoss', 'sessione', TC, 'leadership'),
+  P('2026-12-01', '14:30', '15:30', 'Sales figures – Organizzazione Danfoss Drives Italia', 'sessione', TC, 'leadership'),
+  P('2026-12-01', '15:30', '16:30', 'Workshop – Academy & Training Center', 'workshop', TC, 'leadership'),
+  P('2026-12-01', '16:30', '16:45', 'Coffee break', 'pausa', TC, 'leadership'),
+  P('2026-12-01', '16:45', '17:30', 'Workshop – Sviluppo Vertical, approccio End User', 'workshop', TC, 'leadership'),
+  P('2026-12-01', '17:30', '17:45', 'Fine lavori', 'marker', TC, 'leadership'),
+  P('2026-12-01', '19:00', '20:00', 'Tour a piedi nel centro storico', 'serale', SANCARLO, 'leadership', 'Ritrovo in Piazza San Carlo alle 19:00'),
+  P('2026-12-01', '20:00', '23:00', 'Cena · Antico Ristorante Porto di Savona', 'serale', SAVONA, 'leadership'),
+  P('2026-12-02', '08:30', '09:30', 'Workshop – Evoluzione del Partner Program e nuovo mindset', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '09:30', '10:30', 'Workshop – Lo stock come leva competitiva', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '10:30', '11:00', 'Coffee break', 'pausa', EATALY, 'leadership'),
+  P('2026-12-02', '11:00', '12:00', 'Workshop – Sfide 2027', 'workshop', EATALY, 'leadership'),
+  P('2026-12-02', '12:00', '12:15', 'Fine lavori', 'marker', EATALY, 'leadership'),
+  // ---- Partner Meeting (operativi)
+  P('2026-12-02', '12:00', '12:15', 'Arrivo e registrazione', 'marker', EATALY, 'partner', 'All’ingresso prosegui dritto fino in fondo: scale e ascensore portano alla sala, segui «Meeting Danfoss»'),
+  P('2026-12-02', '12:15', '13:30', 'Pranzo insieme', 'pausa', EATALY),
+  P('2026-12-02', '13:30', '13:45', 'Benvenuto', 'sessione', EATALY),
+  P('2026-12-02', '13:45', '15:30', 'Presentazione delle aziende partecipanti', 'sessione', EATALY),
+  P('2026-12-02', '15:30', '16:00', 'Coffee break', 'pausa', EATALY),
+  P('2026-12-02', '16:00', '16:30', 'Presentazione Gruppo Danfoss e nuova organizzazione', 'sessione', EATALY),
+  P('2026-12-02', '16:30', '17:00', 'Il futuro per la distribuzione: iC5', 'sessione', EATALY),
+  P('2026-12-02', '17:00', '17:30', 'Domande e risposte', 'qa', EATALY),
+  P('2026-12-02', '17:30', '17:45', 'Fine lavori', 'marker', EATALY),
+  P('2026-12-02', '20:00', '23:30', 'Cena · SNODO OGR Torino', 'serale', OGR, 'partner', 'Ritrovo alle 20:00 all’ingresso OGR (ingresso SNODO). Parcheggio sui controviali di Corso Castelfidardo'),
+  P('2026-12-03', '08:30', '09:30', 'Nuova organizzazione: strategia e attività in corso', 'sessione', EATALY),
+  P('2026-12-03', '09:30', '10:00', 'Training Center e Formazione Tecnica', 'sessione', EATALY),
+  P('2026-12-03', '10:00', '10:30', 'CSC Italia', 'sessione', EATALY),
+  P('2026-12-03', '10:30', '11:00', 'Domande e risposte', 'qa', EATALY),
+  P('2026-12-03', '11:00', '11:30', 'Coffee break', 'pausa', EATALY),
+  P('2026-12-03', '11:30', '12:00', 'Evoluzione del Service Italia', 'sessione', EATALY),
+  P('2026-12-03', '12:00', '12:30', 'Growth mindset', 'sessione', EATALY),
+  P('2026-12-03', '12:30', '13:00', 'Domande e risposte, conclusioni', 'qa', EATALY),
+  P('2026-12-03', '13:00', '14:00', 'Pranzo', 'pausa', EATALY),
+  P('2026-12-03', '14:30', '15:30', 'Visita alla Pista 500 con vista su Torino (facoltativa)', 'facoltativo', PISTA, 'partner', 'La pista sul tetto del Lingotto, adiacente a Eataly'),
 ];
 async function getProgram(db: D1Database): Promise<Slot[]> {
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'program'").first<{ value: string }>();
@@ -141,10 +165,11 @@ async function getProgram(db: D1Database): Promise<Slot[]> {
 /** Ordina e riempie l'ora di fine con l'inizio dello slot successivo dello stesso giorno (ultimo: +60 min). */
 function normalizeProgram(slots: Slot[]): Slot[] {
   const clean = slots.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && /^\d{2}:\d{2}$/.test(x.start) && x.title)
-    .sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+    .map(x => ({ ...x, track: (x.track === 'leadership' ? 'leadership' : 'partner') as Track, type: (x.type || 'sessione') as SlotType }))
+    .sort((a, b) => (a.track + a.day + a.start).localeCompare(b.track + b.day + b.start));
   return clean.map((x, i) => {
     let end = x.end && /^\d{2}:\d{2}$/.test(x.end) ? x.end : undefined;
-    if (!end) { const nx = clean[i + 1]; end = nx && nx.day === x.day ? nx.start : addMinutes(x.start, 60); }
+    if (!end) { const nx = clean[i + 1]; end = nx && nx.day === x.day && nx.track === x.track ? nx.start : addMinutes(x.start, 60); }
     return { ...x, end };
   });
 }
@@ -853,7 +878,8 @@ admin.put('/program', async c => {
   const b = await c.req.json<{ program?: Slot[] }>().catch(() => ({} as any));
   if (!Array.isArray(b.program)) return c.json({ error: 'bad_request' }, 400);
   const slots = normalizeProgram(b.program.map((x: Partial<Slot>) => ({ day: String(x.day ?? ''), start: String(x.start ?? ''), end: x.end ? String(x.end) : undefined,
-    title: String(x.title ?? '').slice(0, 120), place: String(x.place ?? '').slice(0, 80), address: String(x.address ?? '').slice(0, 120), note: String(x.note ?? '').slice(0, 300) })));
+    title: String(x.title ?? '').slice(0, 120), place: String(x.place ?? '').slice(0, 80), address: String(x.address ?? '').slice(0, 120), note: String(x.note ?? '').slice(0, 300),
+    track: x.track as Track, type: x.type as SlotType, nav: x.nav && /^https:\/\//.test(String(x.nav)) ? String(x.nav).slice(0, 300) : undefined })));
   await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('program', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(slots)).run();
   return c.json({ program: slots });
 });
