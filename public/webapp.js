@@ -58,37 +58,60 @@
   // ---------------------------------------------------------------- LIVE
   function renderLive() {
     if (!program.length) { app.innerHTML = `<div class="card"><p class="muted">${t('noProgram')}</p></div>`; return; }
-    const paint = () => {
+    // La struttura della pagina viene costruita solo quando cambia qualcosa (uno slot inizia o finisce, o il
+    // programma viene aggiornato); ogni secondo si aggiornano soltanto le barre e i minuti, senza ridisegnare.
+    let signature = ''; let lastFetch = Date.now();
+    const compute = () => {
       const now = Date.now();
       const slots = program.map(s => ({ ...s, from: slotDate(s.day, s.start).getTime(), to: slotDate(s.day, s.end).getTime() }));
-      const current = slots.filter(s => now >= s.from && now < s.to);
-      const upcoming = slots.filter(s => s.from > now);
-      const days = [...new Set(slots.map(s => s.day))];
+      const state = x => now >= x.to ? 'past' : now >= x.from ? 'now' : 'future';
+      return { now, slots, sig: slots.map(x => state(x)[0]).join('') + '|' + slots.length, state };
+    };
+    const build = ({ now, slots, state }) => {
+      const current = slots.filter(x => state(x) === 'now');
+      const upcoming = slots.filter(x => x.from > now);
+      const days = [...new Set(slots.map(x => x.day))];
       let head = '';
       if (current.length) {
-        head = current.map(s => {
-          const pct = Math.min(100, ((now - s.from) / (s.to - s.from)) * 100);
-          const el = Math.floor((now - s.from) / 60000), tot = Math.round((s.to - s.from) / 60000);
-          return `<div class="card nowcard"><div class="pill">${t('now')}</div> ${typeBadge(s)}<div class="nowtitle">${esc(s.title)}</div>
-            <div class="nowmeta">${s.start}–${s.end}${s.place ? ` · ${esc(s.place)}` : ''}</div>${s.note ? `<div class="nowmeta">${esc(s.note)}</div>` : ''}
-            <div class="livebar"><i style="width:${pct}%"></i></div><div class="nowmeta">${t('elapsed')(el, tot)}</div>
-            ${s.address ? `<a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`;
-        }).join('');
+        head = current.map(x => `<div class="card nowcard" data-now="${x.day}T${x.start}"><div class="pill">${t('now')}</div> ${typeBadge(x)}<div class="nowtitle">${esc(x.title)}</div>
+            <div class="nowmeta">${x.start}–${x.end}${x.place ? ` · ${esc(x.place)}` : ''}</div>${x.note ? `<div class="nowmeta">${esc(x.note)}</div>` : ''}
+            <div class="livebar"><i data-bar style="width:0%"></i></div><div class="nowmeta" data-elapsed></div>
+            ${x.address ? `<a class="btn small" href="${mapsUrl(x)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`).join('');
       } else if (upcoming.length) {
-        const n = upcoming[0]; const mins = Math.round((n.from - now) / 60000);
-        const when = mins < 60 ? `${mins} min` : mins < 24 * 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${Math.floor(mins / 1440)} g`;
-        head = `<div class="card nowcard"><div class="pill grey">${t('next')}</div><div class="nowtitle">${esc(n.title)}</div><div class="nowmeta">${fmtDay(n.day)} · ${n.start}${n.place ? ` · ${esc(n.place)}` : ''}</div><p class="muted">${t('notStarted')(when)}</p>
+        const n = upcoming[0];
+        head = `<div class="card nowcard" data-next="${n.day}T${n.start}"><div class="pill grey">${t('next')}</div><div class="nowtitle">${esc(n.title)}</div><div class="nowmeta">${fmtDay(n.day)} · ${n.start}${n.place ? ` · ${esc(n.place)}` : ''}</div><p class="muted" data-countdown></p>
           ${n.address ? `<a class="btn small secondary" href="${mapsUrl(n)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`;
       } else head = `<div class="card nowcard"><p>${t('ended')}</p></div>`;
-      const list = days.map(d => `<div class="card"><h2 class="dayh">${fmtDay(d)}</h2>${slots.filter(s => s.day === d).map(s => {
-        const state = now >= s.to ? 'past' : now >= s.from ? 'now' : 'future';
-        const pct = state === 'now' ? Math.min(100, ((now - s.from) / (s.to - s.from)) * 100) : state === 'past' ? 100 : 0;
-        return `<div class="slot ${state} t-${s.type || 'sessione'}"><div class="slot-time">${s.start}</div><div class="slot-body"><div class="slot-title">${esc(s.title)} ${typeBadge(s)}</div>
-          ${s.place ? `<div class="slot-place">${esc(s.place)}${s.address ? ` · <a href="${mapsUrl(s)}" target="_blank" rel="noopener">${t('navigate')}</a>` : ''}</div>` : ''}
-          ${s.note ? `<div class="slot-place">${esc(s.note)}</div>` : ''}
-          <div class="slotbar"><i style="width:${pct}%"></i></div></div></div>`; }).join('')}</div>`).join('');
+      const list = days.map(d => `<div class="card"><h2 class="dayh">${fmtDay(d)}</h2>${slots.filter(x => x.day === d).map(x => {
+        const st = state(x);
+        return `<div class="slot ${st} t-${x.type || 'sessione'}" data-slot="${x.day}T${x.start}"><div class="slot-time">${x.start}</div><div class="slot-body"><div class="slot-title">${esc(x.title)} ${typeBadge(x)}</div>
+          ${x.place ? `<div class="slot-place">${esc(x.place)}${x.address ? ` · <a href="${mapsUrl(x)}" target="_blank" rel="noopener">${t('navigate')}</a>` : ''}</div>` : ''}
+          ${x.note ? `<div class="slot-place">${esc(x.note)}</div>` : ''}
+          <div class="slotbar"><i data-slotbar style="width:${st === 'past' ? 100 : 0}%"></i></div></div></div>`; }).join('')}</div>`).join('');
       const scrollY = window.scrollY;
       app.innerHTML = head + list; window.scrollTo(0, scrollY);
+    };
+    const tick = ({ now, slots, state }) => {
+      for (const x of slots) {
+        if (state(x) !== 'now') continue;
+        const pct = Math.min(100, ((now - x.from) / (x.to - x.from)) * 100);
+        const key = `${x.day}T${x.start}`;
+        const card = app.querySelector(`[data-now="${key}"]`);
+        if (card) { card.querySelector('[data-bar]').style.width = pct + '%'; card.querySelector('[data-elapsed]').textContent = t('elapsed')(Math.floor((now - x.from) / 60000), Math.round((x.to - x.from) / 60000)); }
+        const row = app.querySelector(`[data-slot="${key}"] [data-slotbar]`); if (row) row.style.width = pct + '%';
+      }
+      const next = app.querySelector('[data-next]');
+      if (next) { const n = slots.find(x => `${x.day}T${x.start}` === next.dataset.next); if (n) { const mins = Math.round((n.from - now) / 60000); const when = mins < 60 ? `${mins} min` : mins < 24 * 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${Math.floor(mins / 1440)} g`; next.querySelector('[data-countdown]').textContent = t('notStarted')(when); } }
+    };
+    const paint = () => {
+      const c = compute();
+      if (c.sig !== signature) { signature = c.sig; build(c); }
+      tick(c);
+      // Ogni 10 minuti ricarico il programma dal server (eventuali modifiche dell'admin) e ricostruisco solo se è cambiato.
+      if (Date.now() - lastFetch > 10 * 60 * 1000) {
+        lastFetch = Date.now();
+        api('/api/program').then(p => { const fresh = JSON.stringify(p.program || []); if (fresh !== JSON.stringify(program)) { program = p.program || []; signature = ''; paint(); } }).catch(() => {});
+      }
     };
     paint(); timer = setInterval(paint, 1000);
   }
