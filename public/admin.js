@@ -299,20 +299,20 @@
   let timerPoll = null;
   async function renderTimer() {
     clearInterval(timerPoll);
-    const { state, program } = await api('/api/timer');   // il timer vede tutto il programma, Leadership compreso
+    const { state, program, agendaIndex } = await api('/api/timer');   // il timer vede tutto il programma, Leadership compreso
     const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
     const durOf = sl => Math.max(60, Math.round((slotDate(sl.day, sl.end) - slotDate(sl.day, sl.start)) / 1000));
     const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const m = Math.floor(sec / 60), s2 = sec % 60; return (neg ? '−' : '') + `${m}:${String(s2).padStart(2, '0')}`; };
-    // Slot di riferimento per "precedente / successivo": quello scelto dal telecomando, altrimenti quello in corso
-    // in agenda; se siamo tra due slot, "successivo" avvia il prossimo in programma.
+    // Slot di riferimento per "precedente / successivo": quello scelto dal telecomando, altrimenti quello a cui
+    // lo schermo è agganciato in agenda (non avanza da solo); prima del primo slot, "successivo" avvia il primo.
     const now0 = Date.now();
-    const liveIdx = program.findIndex(sl => now0 >= slotDate(sl.day, sl.start) && now0 < slotDate(sl.day, sl.end));
     const upcomingIdx = program.findIndex(sl => slotDate(sl.day, sl.start) > now0);
-    const baseIdx = state.slotIndex ?? (liveIdx >= 0 ? liveIdx : (upcomingIdx >= 0 ? upcomingIdx - 1 : program.length - 1));
+    const agendaIdx = Number.isInteger(agendaIndex) ? agendaIndex : null;
+    const baseIdx = state.slotIndex ?? agendaIdx ?? (upcomingIdx >= 0 ? upcomingIdx - 1 : program.length - 1);
     const curIdx = Math.max(0, Math.min(program.length - 1, baseIdx < 0 ? 0 : baseIdx));
     $('#panel').innerHTML = `
       <div class="card"><h2>Timer per lo speaker</h2>
-        <p class="muted">Apri <a href="/timer" target="_blank">/timer</a> sul PC in sala e premi "Schermo intero": resta acceso da solo. Di default segue l'agenda. Da qui prendi il controllo come un telecomando: lo schermo si aggiorna entro 2 secondi. Sotto vedi esattamente quello che vede lo speaker.</p>
+        <p class="muted">Apri <a href="/timer" target="_blank">/timer</a> sul PC in sala e premi "Schermo intero": resta acceso da solo. Di default segue l'agenda: parte da solo col primo slot della giornata e <b>resta sull'argomento</b> (anche oltre l'orario, in rosso) finché non premi “Slot successivo”. Da qui prendi il controllo come un telecomando: lo schermo si aggiorna entro 2 secondi. Sotto vedi esattamente quello che vede lo speaker.</p>
         <div class="tpreview"><iframe src="/timer?preview=1" title="Anteprima timer"></iframe></div>
         <div class="row" style="margin-top:12px"><span class="pill ${state.mode === 'manual' ? '' : 'grey'}">${state.mode === 'manual' ? 'TELECOMANDO' : 'SEGUE L’AGENDA'}</span> <span class="muted" id="tstatus"></span></div>
         <div class="row">
@@ -333,9 +333,12 @@
     const fitPreview = () => { const box = $('.tpreview'); if (!box) return; const w = box.clientWidth; box.style.height = Math.round(w * 9 / 16) + 'px'; const f = box.querySelector('iframe'); if (f) f.style.transform = `scale(${w / 1280})`; };
     fitPreview(); window.removeEventListener('resize', window.__fitPreview || (() => {})); window.__fitPreview = fitPreview; window.addEventListener('resize', fitPreview);
     const put = async (patch) => { const r = await api('/api/admin/timer', { method: 'PUT', body: { ...state, ...patch } }); await renderTimer(); return r; };
-    const remainingNow = () => { if (state.mode !== 'manual') return null; const dur = state.durationSec || 0; return state.paused ? (state.pausedRemaining ?? dur) : dur - (Date.now() - (state.startedAt || Date.now())) / 1000; };
+    const remainingNow = () => {
+      if (state.mode !== 'manual') { const sl = agendaIdx != null ? program[agendaIdx] : null; return sl ? (slotDate(sl.day, sl.end) - Date.now()) / 1000 : null; }
+      const dur = state.durationSec || 0; return state.paused ? (state.pausedRemaining ?? dur) : dur - (Date.now() - (state.startedAt || Date.now())) / 1000;
+    };
     const startSlot = i => { const sl = program[i]; if (!sl) return; return put({ mode: 'manual', slotIndex: i, title: sl.title, durationSec: durOf(sl), startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
-    $('#tAgenda').onclick = () => put({ mode: 'agenda', slotIndex: undefined, startedAt: undefined, paused: false, title: '' });
+    $('#tAgenda').onclick = () => put({ mode: 'agenda', slotIndex: undefined, startedAt: undefined, paused: false, title: '', anchorAt: Date.now() });
     $('#tPrev').onclick = () => startSlot(Math.max(0, baseIdx - 1));
     $('#tNext').onclick = () => startSlot(Math.min(program.length - 1, baseIdx + 1));
     $('#tStartSlot').onclick = () => startSlot(Number($('#tSlot').value));
@@ -347,7 +350,7 @@
     $('#tWarnSave').onclick = () => put({ warnMin: Number($('#tWarn').value) });
     $('#tMsgSave').onclick = () => put({ message: $('#tMsg').value.trim() });
     $('#tMsgClear').onclick = () => put({ message: '' });
-    const tick = () => { const r = remainingNow(); $('#tstatus').textContent = state.mode === 'manual' ? `${state.title || ''} · ${r != null ? (r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)) : ''}${state.paused ? ' · in pausa' : ''}` : 'lo schermo segue l’agenda in tempo reale'; };
+    const tick = () => { const r = remainingNow(); $('#tstatus').textContent = state.mode === 'manual' ? `${state.title || ''} · ${r != null ? (r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)) : ''}${state.paused ? ' · in pausa' : ''}` : (agendaIdx != null ? `agenda · ${program[agendaIdx].title} · ${r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)}` : 'agenda · in attesa del primo slot della giornata'); };
     tick(); timerPoll = setInterval(tick, 1000);
   }
 
