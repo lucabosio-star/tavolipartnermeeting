@@ -56,6 +56,9 @@
     const openQ = S.counters?.openQuestions || 0;
     const tabs = [['tavoli', 'Tavoli live'], ['invitati', 'Invitati'], ['setup', 'Setup'], ['regole', 'Regole'], ['programma', 'Programma'], ['timer', 'Timer'], ['domande', `Domande${openQ ? ` (${openQ} da approvare)` : ''}`], ['foto', `Foto${S.counters?.photos ? ` (${S.counters.photos})` : ''}`], ['log', 'Log']];
     app.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="panel"></div>`;
+    // Da telefono la barra delle tab scorre: tengo visibile quella attiva
+    const onTab = app.querySelector('.tabs button.on'); const tabsEl = app.querySelector('.tabs');
+    if (onTab && tabsEl && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = Math.max(0, onTab.offsetLeft - (tabsEl.clientWidth - onTab.offsetWidth) / 2);
     app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { clearInterval(timerPoll); tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
     ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, timer: renderTimer, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
   }
@@ -314,9 +317,9 @@
       <div class="card"><h2>Timer per lo speaker</h2>
         <p class="muted">Apri <a href="/timer" target="_blank">/timer</a> sul PC in sala e premi "Schermo intero": resta acceso da solo. Di default segue l'agenda: parte da solo col primo slot della giornata e <b>resta sull'argomento</b> (anche oltre l'orario, in rosso) finché non premi “Slot successivo”. Da qui prendi il controllo come un telecomando: lo schermo si aggiorna entro 2 secondi. Sotto vedi esattamente quello che vede lo speaker.</p>
         <div class="tpreview"><iframe src="/timer?preview=1" title="Anteprima timer"></iframe></div>
-        <div class="row" style="margin-top:12px"><span class="pill ${state.mode === 'manual' ? '' : 'grey'}">${state.mode === 'manual' ? 'TELECOMANDO' : 'SEGUE L’AGENDA'}</span> <span class="muted" id="tstatus"></span></div>
-        <div class="row">
-          <button class="btn small ${state.mode === 'manual' ? 'secondary' : ''}" id="tAgenda">Segui l’agenda</button>
+        <div class="tstate"><span class="pill ${state.mode === 'manual' ? '' : 'grey'}">${state.mode === 'manual' ? 'TELECOMANDO' : 'SEGUE L’AGENDA'}</span><span class="muted" id="tstatus"></span></div>
+        <div class="tctl">
+          <button class="btn small span2 ${state.mode === 'manual' ? 'secondary' : ''}" id="tAgenda">Segui l’agenda</button>
           <button class="btn small secondary" id="tPrev">◀ Slot precedente</button>
           <button class="btn small secondary" id="tNext">Slot successivo ▶</button>
           <button class="btn small secondary" id="tPause">${state.paused ? '▶ Riprendi' : '⏸ Pausa'}</button>
@@ -324,10 +327,14 @@
           <button class="btn small secondary" id="tMinus">−1 min</button>
           <button class="btn small secondary" id="tPlus">+1 min</button>
         </div>
-        <div class="row">Avvia uno slot dell’agenda: <select id="tSlot" style="max-width:420px">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.track === 'leadership' ? 'L · ' : ''}${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select> <button class="btn small" id="tStartSlot">▶ Avvia</button></div>
-        <div class="row">Oppure un intervento libero: <input type="text" id="tTitle" placeholder="Titolo (es. Relatore 2)" style="width:220px"> <input type="number" id="tMin" min="1" max="180" value="15" style="width:70px"> min <button class="btn small" id="tStartFree">▶ Avvia</button></div>
-        <div class="row">Giallo quando mancano <input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}" style="width:60px"> min <button class="btn small secondary" id="tWarnSave">Salva</button>
-          &nbsp; Messaggio sullo schermo: <input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda" style="width:220px"> <button class="btn small secondary" id="tMsgSave">Mostra</button> <button class="btn small secondary" id="tMsgClear">Togli</button></div>
+        <div class="tblock"><label for="tSlot">Avvia uno slot dell’agenda</label>
+          <div class="tline"><select id="tSlot">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.track === 'leadership' ? 'L · ' : ''}${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select><button class="btn small" id="tStartSlot">▶ Avvia</button></div></div>
+        <div class="tblock"><label for="tTitle">Oppure un intervento libero</label>
+          <div class="tline"><input type="text" id="tTitle" placeholder="Titolo (es. Relatore 2)"><span class="tnum"><input type="number" id="tMin" min="1" max="180" value="15"> min</span><button class="btn small" id="tStartFree">▶ Avvia</button></div></div>
+        <div class="tblock"><label for="tMsg">Messaggio sullo schermo</label>
+          <div class="tline"><input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda"><button class="btn small secondary" id="tMsgSave">Mostra</button><button class="btn small secondary" id="tMsgClear">Togli</button></div></div>
+        <div class="tblock"><label for="tWarn">Giallo quando mancano</label>
+          <div class="tline"><span class="tnum"><input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}"> min</span><button class="btn small secondary" id="tWarnSave">Salva</button></div></div>
       </div>`;
     // Anteprima: l'iframe è sempre 1280×720 e viene scalato alla larghezza disponibile (anche su telefono).
     const fitPreview = () => { const box = $('.tpreview'); if (!box) return; const w = box.clientWidth; box.style.height = Math.round(w * 9 / 16) + 'px'; const f = box.querySelector('iframe'); if (f) f.style.transform = `scale(${w / 1280})`; };
