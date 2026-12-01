@@ -212,3 +212,10 @@ label.btn { text-align: center; }
 .admin-gallery .ph img { aspect-ratio: 1; }
 .admin-gallery .phmeta { font-size: 11px; color: var(--g1); padding: 4px 0; }
 .admin-gallery .hiddenph img { opacity: .35; }
+.chips-track { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 14px; font-size: 12px; }
+.chips-track button { border: 1px solid var(--g2); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-family: inherit; cursor: pointer; color: var(--ink); }
+.chips-track button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.tbadge { display: inline-block; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; background: var(--g3); color: var(--ink); vertical-align: middle; margin-left: 4px; }
+.tbadge.serale { background: var(--red); color: #fff; } .tbadge.facoltativo { background: #fff; border: 1px solid var(--g2); color: var(--g1); } .tbadge.workshop { background: var(--g4); border: 1px solid var(--g3); }
+.slot.t-marker .slot-title { color: var(--g1); font-size: 14px; } .slot.t-pausa .slot-title { color: var(--g1); }
+.slot.t-serale .slot-time { color: var(--red); }

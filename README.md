@@ -26,7 +26,8 @@ Stack: **Cloudflare Workers + D1 (SQLite) + Hono**, frontend statico senza build
 - `/admin` pannello admin (password)
 - `/board` tabellone da proiettare (richiede login admin)
 - `/qr` QR code a tutto schermo che punta alla pagina del test, da proiettare o stampare
-- `/webapp` app dell'evento per gli ospiti: Live (programma con barra del tempo e navigazione verso i luoghi),
+- `/webapp` app dell'evento per gli ospiti: Live (programma con barra del tempo e navigazione verso i luoghi; due percorsi,
+  Partner e Leadership, `?evento=leadership` apre il secondo), Info (luoghi, parcheggi, metro, dress code, contatto),
   Il mio tavolo (rimanda al test), Domande (gli ospiti scrivono, l'admin risponde dalla tab Domande), Foto (caricamento e galleria)
 - `/grafica` mappa della sala: tavoli con i posti intorno, iniziali di chi è seduto, elenco dei non assegnati (richiede login admin)
 
