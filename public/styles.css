@@ -166,10 +166,11 @@ body.board { background: #fff; }
 .tag.self { background: #fff; color: var(--g1); border: 1px solid var(--g2); font-weight: 400; }
 
 /* ---- webapp evento ---- */
-.webapp .wrap { padding-bottom: 84px; }
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--g3); display: flex; justify-content: space-around; padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); z-index: 5; }
-.tabbar button { flex: 1; border: 0; background: none; font-family: inherit; font-size: 11px; color: var(--g1); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; cursor: pointer; }
-.tabbar button .ic { font-size: 18px; line-height: 1; }
+.webapp .wrap { padding-bottom: 96px; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 2px solid var(--red); box-shadow: 0 -8px 20px rgba(0,0,0,.10); display: flex; justify-content: space-around; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); z-index: 50; transform: translateZ(0); }
+.tabbar button { flex: 1; border: 0; background: none; font-family: inherit; font-size: 11px; color: var(--g1); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; cursor: pointer; }
+.tabbar button .ic { font-size: 20px; line-height: 1; }
+.tabbar button.on .ic { transform: scale(1.1); }
 .tabbar button.on { color: var(--red); font-weight: 600; }
 .tabbar .pulse { color: var(--red); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }

@@ -284,7 +284,7 @@
       <td><input type="text" data-f="nav" value="${esc(x.nav || '')}" style="width:120px" placeholder="https://…maps…"></td><td><input type="text" data-f="note" value="${esc(x.note || '')}" style="width:140px"></td><td><button class="btn small secondary" data-rm="${i}">🗑</button></td></tr>`;
     $('#panel').innerHTML = `<div class="card"><h2>Programma dell'evento</h2>
       <p class="muted">È quello mostrato nella Webapp (tab Live) con la barra del tempo. L'ora di fine, se vuota, coincide con l'inizio dello slot successivo dello stesso giorno. Se c'è un indirizzo, nella webapp compare "Portami lì" che apre la navigazione. Orario di Torino.</p>
-      <p class="muted">Il campo "Link navigazione" sostituisce l'indirizzo per il pulsante "Portami lì".</p>
+      <p class="muted">Il pulsante "Portami lì" compare solo sul primo slot di ogni giornata e sugli slot di tipo "Serata" (il ristorante). Il campo "Link navigazione" sostituisce l'indirizzo per quel pulsante.</p>
       <table class="list" id="progTable"><thead><tr><th>Giorno</th><th>Inizio</th><th>Fine</th><th>Titolo</th><th>Tipo</th><th>Luogo</th><th>Indirizzo</th><th>Link navigazione</th><th>Nota</th><th></th></tr></thead><tbody>${program.map(row).join('')}</tbody></table>
       <p></p><div class="row"><button class="btn small secondary" id="progAdd">+ Aggiungi slot</button><button class="btn small" id="progSave">Salva programma</button><button class="btn small secondary" id="progReset">Ripristina quello dei badge</button></div></div>`;
     const read = () => [...$('#progTable tbody').querySelectorAll('tr')].map(tr => Object.fromEntries([...tr.querySelectorAll('input,select')].map(i => [i.dataset.f, i.value])));

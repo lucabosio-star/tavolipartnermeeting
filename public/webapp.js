@@ -43,6 +43,8 @@
   const slotDate = (day, hhmm) => new Date(`${day}T${hhmm}:00${TZ_OFFSET}`);
   const fmtDay = day => { const d = slotDate(day, '12:00'); return `${t('days')[d.getDay()]} ${d.getDate()}`; };
   const mapsUrl = s => s.nav || `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.address || s.place)}&travelmode=walking`;
+  // "Portami lì" solo dove serve: la cena al ristorante e l'inizio di ogni giornata.
+  const showNav = (s, all) => !!(s.address || s.nav) && (s.type === 'serale' || all.filter(x => x.day === s.day)[0] === s);
   const typeBadge = s => { const l = t('types')[s.type || 'sessione']; return l ? `<span class="tbadge ${s.type}">${l}</span>` : ''; };
 
   function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); renderTabs(); render(); }
@@ -76,16 +78,16 @@
         head = current.map(x => `<div class="card nowcard" data-now="${x.day}T${x.start}"><div class="pill">${t('now')}</div> ${typeBadge(x)}<div class="nowtitle">${esc(x.title)}</div>
             <div class="nowmeta">${x.start}–${x.end}${x.place ? ` · ${esc(x.place)}` : ''}</div>${x.note ? `<div class="nowmeta">${esc(x.note)}</div>` : ''}
             <div class="livebar"><i data-bar style="width:0%"></i></div><div class="nowmeta" data-elapsed></div>
-            ${x.address ? `<a class="btn small" href="${mapsUrl(x)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`).join('');
+            ${showNav(x, slots) ? `<a class="btn small" href="${mapsUrl(x)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`).join('');
       } else if (upcoming.length) {
         const n = upcoming[0];
         head = `<div class="card nowcard" data-next="${n.day}T${n.start}"><div class="pill grey">${t('next')}</div><div class="nowtitle">${esc(n.title)}</div><div class="nowmeta">${fmtDay(n.day)} · ${n.start}${n.place ? ` · ${esc(n.place)}` : ''}</div><p class="muted" data-countdown></p>
-          ${n.address ? `<a class="btn small secondary" href="${mapsUrl(n)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`;
+          ${showNav(n, slots) ? `<a class="btn small secondary" href="${mapsUrl(n)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>`;
       } else head = `<div class="card nowcard"><p>${t('ended')}</p></div>`;
       const list = days.map(d => `<div class="card"><h2 class="dayh">${fmtDay(d)}</h2>${slots.filter(x => x.day === d).map(x => {
         const st = state(x);
         return `<div class="slot ${st} t-${x.type || 'sessione'}" data-slot="${x.day}T${x.start}"><div class="slot-time">${x.start}</div><div class="slot-body"><div class="slot-title">${esc(x.title)} ${typeBadge(x)}</div>
-          ${x.place ? `<div class="slot-place">${esc(x.place)}${x.address ? ` · <a href="${mapsUrl(x)}" target="_blank" rel="noopener">${t('navigate')}</a>` : ''}</div>` : ''}
+          ${x.place ? `<div class="slot-place">${esc(x.place)}${showNav(x, slots) ? ` · <a href="${mapsUrl(x)}" target="_blank" rel="noopener">📍 ${t('navigate')}</a>` : ''}</div>` : ''}
           ${x.note ? `<div class="slot-place">${esc(x.note)}</div>` : ''}
           <div class="slotbar"><i data-slotbar style="width:${st === 'past' ? 100 : 0}%"></i></div></div></div>`; }).join('')}</div>`).join('');
       const scrollY = window.scrollY;
