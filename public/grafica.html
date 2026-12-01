@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Grafica tavoli · Partner Meeting 2026</title>
+<link rel="icon" href="/img/danfoss-logo.png">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .gfx .wrap { max-width: none; padding: 22px 32px 30px; }
+  .gfx .layout { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: start; }
+  .gfx .floor { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .gfx .tbl svg { width: 100%; height: auto; display: block; }
+  .gfx .seat { cursor: default; }
+  .gfx .seat.empty circle { fill: #fff; stroke: var(--g2); stroke-width: 1.5; }
+  .gfx .seat.danfoss circle { fill: var(--red); stroke: var(--red); }
+  .gfx .seat.external circle { fill: var(--ink); stroke: var(--ink); }
+  .gfx .seat.fac circle { stroke: #f5b400; stroke-width: 3; }
+  .gfx .seat.alone circle { stroke: var(--red); stroke-width: 3; stroke-dasharray: 3 2; }
+  .gfx .seat text { font-family: 'Inter', sans-serif; font-size: 11px; font-weight: 600; fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; letter-spacing: .02em; }
+  .gfx .seat.empty text { fill: var(--g2); font-weight: 400; }
+  .gfx .table-circle { fill: var(--g4); stroke: var(--g3); stroke-width: 1.5; }
+  .gfx .tnum { font-family: 'Inter', sans-serif; font-size: 26px; font-weight: 300; fill: var(--red); text-anchor: middle; dominant-baseline: central; }
+  .gfx .tname { font-family: 'Inter', sans-serif; font-size: 10px; fill: var(--g1); text-anchor: middle; dominant-baseline: central; letter-spacing: .08em; text-transform: uppercase; }
+  .gfx .tcap { font-family: 'Inter', sans-serif; font-size: 9px; fill: var(--g1); text-anchor: middle; dominant-baseline: central; }
+  .gfx .side { border-top: 2px solid var(--red); padding-top: 12px; position: sticky; top: 16px; }
+  .gfx .side h2 { font-size: 18px; margin: 0 0 4px; }
+  .gfx .pool { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-height: calc(100vh - 160px); overflow: auto; }
+  .gfx .dot { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #fff; background: var(--g2); cursor: default; }
+  .gfx .dot.danfoss { background: var(--red); } .gfx .dot.external { background: var(--ink); }
+  .gfx .dot.started { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--g2); }
+  .gfx .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--g1); margin: 6px 0 14px; align-items: center; }
+  .gfx .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -2px; margin-right: 5px; }
+  .gfx .tip { position: fixed; z-index: 9; background: var(--ink); color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity .1s; white-space: nowrap; }
+  .gfx .tip.show { opacity: 1; }
+  .gfx .tip small { color: var(--g2); }
+</style>
+</head>
+<body class="gfx">
+<div class="wrap">
+  <header class="top">
+    <div><div class="kicker">Partner Meeting 2026 · Cena SNODO · OGR Torino</div><div class="claim">La <b>sala</b></div></div>
+    <img class="logo" src="/img/danfoss-logo.png" alt="Danfoss" style="height:40px">
+  </header>
+  <div class="legend">
+    <span><i style="background:var(--red)"></i>Danfoss</span>
+    <span><i style="background:var(--ink)"></i>Azienda esterna</span>
+    <span><i style="background:#fff;border:1.5px solid var(--g2)"></i>Posto libero</span>
+    <span><i style="background:#fff;border:3px solid #f5b400"></i>Facilitatore</span>
+    <span><i style="background:#fff;border:2px dashed var(--red)"></i>Esterno senza colleghi al tavolo</span>
+    <span id="stats" style="margin-left:auto"></span>
+  </div>
+  <div class="layout">
+    <div class="floor" id="floor"></div>
+    <aside class="side">
+      <h2>Non ancora assegnati <span id="poolCount" class="muted"></span></h2>
+      <p class="muted" style="font-size:12px;margin:0">Passa il mouse su un cerchio per leggere il nome. Il bordo grigio indica chi ha già aperto l'app ma non ha finito.</p>
+      <div class="pool" id="pool"></div>
+    </aside>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ini = g => ((g.firstName || '')[0] || '') + ((g.lastName || '').replace(/^(de|di|del|della|la|le|van|von)\s+/i, '')[0] || '');
+const tip = document.getElementById('tip');
+function showTip(e, html) { tip.innerHTML = html; tip.classList.add('show'); moveTip(e); }
+function moveTip(e) { const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 10), y = Math.min(e.clientY + 14, window.innerHeight - tip.offsetHeight - 10); tip.style.left = x + 'px'; tip.style.top = y + 'px'; }
+function hideTip() { tip.classList.remove('show'); }
+const who = g => `<b>${esc(g.firstName)} ${esc(g.lastName)}</b><br><small>${esc(g.department || g.company)}${g.facilitatorTableId != null ? ' · facilitatore' : ''}${g.archetype ? ' · ' + esc(g.archetype) : ''}</small>`;
+
+function tableSvg(t, seated) {
+  const W = 230, H = 230, cx = W / 2, cy = H / 2, R = 72, r = 16, tr = 44;
+  const n = Math.max(t.capacity, seated.length);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tavolo ${t.id}">`;
+  s += `<circle class="table-circle" cx="${cx}" cy="${cy}" r="${tr}"/><text class="tnum" x="${cx}" y="${cy - 6}">${t.id}</text><text class="tname" x="${cx}" y="${cy + 14}">${esc(t.name).slice(0, 14)}</text><text class="tcap" x="${cx}" y="${cy + 27}">${seated.length}/${t.capacity}</text>`;
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / n, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
+    const g = seated[i];
+    if (!g) { s += `<g class="seat empty"><circle cx="${x}" cy="${y}" r="${r}"/></g>`; continue; }
+    const cls = ['seat', g.internal ? 'danfoss' : 'external', g.facilitatorTableId === t.id ? 'fac' : '', g.alone ? 'alone' : ''].join(' ');
+    s += `<g class="${cls}" data-g="${g.id}"><circle cx="${x}" cy="${y}" r="${r}"/><text x="${x}" y="${y}">${esc(ini(g))}</text></g>`;
+  }
+  return s + '</svg>';
+}
+
+let byId = {};
+async function load() {
+  const r = await fetch('/api/admin/state', { credentials: 'same-origin' });
+  if (r.status === 401) { location.href = '/admin?next=/grafica'; return; }
+  const S = await r.json();
+  byId = Object.fromEntries(S.guests.map(g => [g.id, g]));
+  const byTable = new Map(S.tables.map(t => [t.id, []]));
+  for (const g of S.guests) if (g.tableId != null && byTable.has(g.tableId)) byTable.get(g.tableId).push(g);
+  for (const [, list] of byTable) {
+    for (const g of list) g.alone = !g.internal && g.togetherId == null && S.settings.buddies !== '0' && list.filter(x => x.groupKey === g.groupKey && x.togetherId == null).length === 1;
+    list.sort((a, b) => (b.facilitatorTableId != null) - (a.facilitatorTableId != null) || (a.assignedAt || '').localeCompare(b.assignedAt || ''));
+  }
+  document.getElementById('floor').innerHTML = S.tables.map(t => `<div class="tbl">${tableSvg(t, byTable.get(t.id))}</div>`).join('');
+  const pool = S.guests.filter(g => g.tableId == null).sort((a, b) => a.lastName.localeCompare(b.lastName, 'it'));
+  document.getElementById('pool').innerHTML = pool.map(g => `<div class="dot ${g.internal ? 'danfoss' : 'external'} ${g.consent ? 'started' : ''}" data-g="${g.id}">${esc(ini(g))}</div>`).join('') || '<span class="muted">Tutti assegnati 🎉</span>';
+  document.getElementById('poolCount').textContent = `(${pool.length})`;
+  const seats = S.tables.reduce((n, t) => n + t.capacity, 0);
+  document.getElementById('stats').textContent = `${S.stats.seated} seduti su ${S.stats.guests} · ${seats - S.stats.seated} posti liberi${S.stats.waiting ? ` · ${S.stats.waiting} in attesa di posto` : ''}`;
+  document.querySelectorAll('[data-g]').forEach(el => {
+    const g = byId[el.dataset.g]; if (!g) return;
+    el.onmouseenter = e => showTip(e, who(g)); el.onmousemove = moveTip; el.onmouseleave = hideTip;
+    el.onclick = e => showTip(e, who(g)); // touch
+  });
+}
+load(); setInterval(load, 10000);
+</script>
+</body>
+</html>

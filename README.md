@@ -21,10 +21,12 @@ Stack: **Cloudflare Workers + D1 (SQLite) + Hono**, frontend statico senza build
 
 ## URL
 
-- `/` app ospite (è l'indirizzo da mettere nel QR code)
+- `/` app ospite: è l'indirizzo stampato sul QR code. **Non va mai cambiato né spostato**: ogni futura modifica deve
+  lasciare la radice del sito come pagina del test.
 - `/admin` pannello admin (password)
 - `/board` tabellone da proiettare (richiede login admin)
 - `/qr` QR code a tutto schermo che punta alla pagina del test, da proiettare o stampare
+- `/grafica` mappa della sala: tavoli con i posti intorno, iniziali di chi è seduto, elenco dei non assegnati (richiede login admin)
 
 ## Setup su Cloudflare (una volta sola)
 
