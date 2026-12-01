@@ -20,7 +20,9 @@
   .scr .sub { font-size: 2.4vh; opacity: .8; margin-top: 1vh; }
   .scr .big { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 30vh; font-weight: 300; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1; }
   .scr .big.small { font-size: 22vh; }
-  .scr .msg { text-align: center; font-size: 5vh; font-weight: 600; min-height: 6vh; }
+  .scr .msg { text-align: center; font-size: 11vh; font-weight: 600; line-height: 1.05; min-height: 6vh; letter-spacing: -.01em; }
+  body.hasmsg .big { font-size: 22vh; }
+  body.hasmsg .big.small { font-size: 17vh; }
   .scr .ft { display: flex; justify-content: space-between; font-size: 2.4vh; opacity: .85; }
   .scr .ft b { font-weight: 600; }
   .fs { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1.5vh; background: rgba(255,255,255,.15); color: inherit; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; font-family: inherit; }
@@ -70,7 +72,7 @@ function paint() {
     cls = remaining <= 0 ? 'over' : remaining <= (state.warnMin || 5) * 60 ? 'warn' : 'ok';
     if (remaining <= 0 && !msg) msg = 'Tempo scaduto';
   } else $('#big').classList.remove('small');
-  document.body.className = `timer ${cls}` + (preview ? ' hidefs' : '');
+  document.body.className = `timer ${cls}` + (preview ? ' hidefs' : '') + (msg ? ' hasmsg' : '');
   $('#title').textContent = title; $('#sub').textContent = sub; $('#msg').textContent = msg; $('#next').textContent = next;
   const d = new Date(now); $('#clock').innerHTML = `<b>${pad(d.getHours())}:${pad(d.getMinutes())}</b>`;
 }

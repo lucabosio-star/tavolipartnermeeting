@@ -323,6 +323,9 @@
         <div class="row">Giallo quando mancano <input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}" style="width:60px"> min <button class="btn small secondary" id="tWarnSave">Salva</button>
           &nbsp; Messaggio sullo schermo: <input type="text" id="tMsg" value="${esc(state.message || '')}" placeholder="es. Ultima domanda" style="width:220px"> <button class="btn small secondary" id="tMsgSave">Mostra</button> <button class="btn small secondary" id="tMsgClear">Togli</button></div>
       </div>`;
+    // Anteprima: l'iframe è sempre 1280×720 e viene scalato alla larghezza disponibile (anche su telefono).
+    const fitPreview = () => { const box = $('.tpreview'); if (!box) return; const w = box.clientWidth; box.style.height = Math.round(w * 9 / 16) + 'px'; const f = box.querySelector('iframe'); if (f) f.style.transform = `scale(${w / 1280})`; };
+    fitPreview(); window.removeEventListener('resize', window.__fitPreview || (() => {})); window.__fitPreview = fitPreview; window.addEventListener('resize', fitPreview);
     const put = async (patch) => { const r = await api('/api/admin/timer', { method: 'PUT', body: { ...state, ...patch } }); await renderTimer(); return r; };
     const remainingNow = () => { if (state.mode !== 'manual') return null; const dur = state.durationSec || 0; return state.paused ? (state.pausedRemaining ?? dur) : dur - (Date.now() - (state.startedAt || Date.now())) / 1000; };
     const startSlot = i => { const sl = program[i]; if (!sl) return; return put({ mode: 'manual', slotIndex: i, title: sl.title, durationSec: durOf(sl), startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
