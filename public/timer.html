@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Timer · Partner Meeting 2026</title>
+<link rel="icon" href="/img/danfoss-logo.png">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  html, body { height: 100%; }
+  body.timer { background: #1a1a1a; color: #fff; overflow: hidden; transition: background .6s; }
+  body.timer.ok { background: #1f7a3a; } body.timer.warn { background: #f5b400; color: #1a1a1a; } body.timer.over { background: #ED071B; } body.timer.idle { background: #1a1a1a; }
+  body.timer.over .big { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .scr { height: 100%; display: flex; flex-direction: column; padding: 3vh 4vw; }
+  .scr .hd { display: flex; justify-content: space-between; align-items: center; font-size: 1.6vh; letter-spacing: .3em; text-transform: uppercase; opacity: .85; }
+  .scr .hd img { height: 5vh; }
+  .scr .title { margin-top: 3vh; font-size: 5.2vh; font-weight: 300; line-height: 1.1; min-height: 6vh; }
+  .scr .sub { font-size: 2.4vh; opacity: .8; margin-top: 1vh; }
+  .scr .big { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 30vh; font-weight: 300; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .scr .big.small { font-size: 22vh; }
+  .scr .msg { text-align: center; font-size: 5vh; font-weight: 600; min-height: 6vh; }
+  .scr .ft { display: flex; justify-content: space-between; font-size: 2.4vh; opacity: .85; }
+  .scr .ft b { font-weight: 600; }
+  .fs { position: fixed; right: 2vw; bottom: 2vh; background: rgba(255,255,255,.15); color: inherit; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  body.hidefs .fs { display: none; }
+  .mode { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: .3vh 1.2vh; margin-left: 1vh; font-size: 1.4vh; }
+</style>
+</head>
+<body class="timer idle">
+<div class="scr">
+  <div class="hd"><span>Partner Meeting 2026 · Timer <span class="mode" id="mode">agenda</span></span><img src="/img/danfoss-logo.png" alt="Danfoss"></div>
+  <div class="title" id="title">—</div>
+  <div class="sub" id="sub"></div>
+  <div class="big" id="big">--:--</div>
+  <div class="msg" id="msg"></div>
+  <div class="ft"><span id="next"></span><span id="clock"></span></div>
+</div>
+<button class="fs" id="fs">⛶ Schermo intero</button>
+<script>
+const $ = s => document.querySelector(s);
+const preview = new URLSearchParams(location.search).has('preview');
+if (preview) document.body.classList.add('hidefs');
+let state = { mode: 'agenda', warnMin: 5 }, program = [], skew = 0;
+const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
+const pad = n => String(n).padStart(2, '0');
+const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (neg ? '−' : '') + (h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`); };
+async function sync() {
+  try { const r = await fetch('/api/timer', { cache: 'no-store' }); const d = await r.json(); state = d.state || state; program = d.program || []; skew = d.now - Date.now(); } catch (e) {}
+}
+function slots() { return program.map((s, i) => ({ ...s, i, from: slotDate(s.day, s.start), to: slotDate(s.day, s.end) })); }
+function paint() {
+  const now = Date.now() + skew; const all = slots();
+  let title = '', sub = '', remaining = null, next = '', cls = 'idle', msg = state.message || '';
+  $('#mode').textContent = state.mode === 'manual' ? 'telecomando' : 'agenda';
+  if (state.mode === 'manual') {
+    const dur = state.durationSec || 0;
+    remaining = state.paused ? (state.pausedRemaining ?? dur) : dur - (now - (state.startedAt || now)) / 1000;
+    const sl = state.slotIndex != null ? all[state.slotIndex] : null;
+    title = state.title || (sl ? sl.title : 'Intervento'); sub = (sl ? `${sl.start}–${sl.end} · ` : '') + `durata ${fmt(dur)}` + (state.paused ? ' · IN PAUSA' : '');
+    const nx = sl ? all[sl.i + 1] : null; next = nx ? `Prossimo: ${nx.start} ${nx.title}` : '';
+  } else {
+    const cur = all.find(s => now >= s.from && now < s.to);
+    if (cur) { title = cur.title; sub = `${cur.start}–${cur.end}${cur.place ? ' · ' + cur.place : ''}`; remaining = (cur.to - now) / 1000; const nx = all[cur.i + 1]; next = nx ? `Prossimo: ${nx.start} ${nx.title}` : ''; }
+    else { const nx = all.find(s => s.from > now); if (nx) { title = `Prossimo: ${nx.title}`; sub = `${nx.start}${nx.place ? ' · ' + nx.place : ''}`; const d = (nx.from - now) / 1000; $('#big').textContent = d < 36000 ? fmt(d) : nx.start; cls = 'idle'; } else { title = 'Programma concluso'; $('#big').textContent = '—'; } }
+  }
+  if (remaining != null) {
+    $('#big').textContent = fmt(remaining); $('#big').classList.toggle('small', Math.abs(remaining) >= 3600);
+    cls = remaining <= 0 ? 'over' : remaining <= (state.warnMin || 5) * 60 ? 'warn' : 'ok';
+    if (remaining <= 0 && !msg) msg = 'Tempo scaduto';
+  } else $('#big').classList.remove('small');
+  document.body.className = `timer ${cls}` + (preview ? ' hidefs' : '');
+  $('#title').textContent = title; $('#sub').textContent = sub; $('#msg').textContent = msg; $('#next').textContent = next;
+  const d = new Date(now); $('#clock').innerHTML = `<b>${pad(d.getHours())}:${pad(d.getMinutes())}</b>`;
+}
+// Schermo sempre acceso (Wake Lock) e schermo intero
+let lock = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+$('#fs').onclick = () => { document.documentElement.requestFullscreen?.(); keepAwake(); document.body.classList.add('hidefs'); };
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('hidefs'); });
+sync().then(() => { paint(); keepAwake(); });
+setInterval(sync, 2000); setInterval(paint, 200);
+</script>
+</body>
+</html>

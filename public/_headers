@@ -17,6 +17,8 @@
   Cache-Control: no-cache
 /webapp
   Cache-Control: no-cache
+/timer
+  Cache-Control: no-cache
 /sw.js
   Cache-Control: no-cache
 /manifest.webmanifest

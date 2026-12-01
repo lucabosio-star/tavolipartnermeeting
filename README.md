@@ -29,6 +29,8 @@ Stack: **Cloudflare Workers + D1 (SQLite) + Hono**, frontend statico senza build
 - `/webapp` app dell'evento per gli ospiti (solo Partner Meeting operativi, 2-3 dicembre): Live (programma con barra del
   tempo e navigazione verso i luoghi), Info (luoghi, parcheggi, metro, dress code, contatto),
   Il mio tavolo (rimanda al test), Domande (gli ospiti scrivono, l'admin risponde dalla tab Domande), Foto (caricamento e galleria)
+- `/timer` schermo per lo speaker (PC in sala, schermo intero, resta acceso): conto alla rovescia gigante che segue l'agenda,
+  verde / giallo sotto i 5 minuti / rosso con tempo in negativo; dalla tab Timer in admin si comanda come un telecomando
 - `/grafica` mappa della sala: tavoli con i posti intorno, iniziali di chi è seduto, elenco dei non assegnati (richiede login admin)
 
 ## Setup su Cloudflare (una volta sola)
