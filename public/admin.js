@@ -343,10 +343,25 @@
     $('#tNext').onclick = () => startSlot(Math.min(program.length - 1, baseIdx + 1));
     $('#tStartSlot').onclick = () => startSlot(Number($('#tSlot').value));
     $('#tStartFree').onclick = () => put({ mode: 'manual', slotIndex: undefined, title: $('#tTitle').value.trim() || 'Intervento', durationSec: Math.max(1, Number($('#tMin').value)) * 60, startedAt: Date.now(), paused: false, pausedRemaining: undefined });
-    $('#tPause').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); if (state.paused) { const rem = state.pausedRemaining ?? state.durationSec; put({ paused: false, startedAt: Date.now() - ((state.durationSec || 0) - rem) * 1000, pausedRemaining: undefined }); } else put({ paused: true, pausedRemaining: remainingNow() }); };
-    $('#tReset').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
-    $('#tPlus').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ durationSec: (state.durationSec || 0) + 60, pausedRemaining: state.paused ? (state.pausedRemaining || 0) + 60 : undefined }); };
-    $('#tMinus').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); put({ durationSec: Math.max(0, (state.durationSec || 0) - 60), pausedRemaining: state.paused ? Math.max(0, (state.pausedRemaining || 0) - 60) : undefined }); };
+    // In agenda, i comandi del telecomando "adottano" lo slot agganciato: si passa al libero (manuale) partendo
+    // dal tempo residuo attuale, così +1/−1 min, pausa e riparti funzionano subito senza prima avviare uno slot.
+    const adopt = () => {
+      const sl = agendaIdx != null ? program[agendaIdx] : null;
+      if (!sl) { toast('Nessuno slot in corso: avvia uno slot o un intervento libero'); return null; }
+      const dur = durOf(sl), rem = remainingNow();
+      return { mode: 'manual', slotIndex: agendaIdx, title: sl.title, durationSec: dur, startedAt: Date.now() - (dur - rem) * 1000, paused: false, pausedRemaining: undefined };
+    };
+    const shift = delta => {
+      if (state.mode !== 'manual') { const a = adopt(); if (!a) return; return put({ ...a, startedAt: a.startedAt + delta * 1000 }); }
+      put({ durationSec: Math.max(0, (state.durationSec || 0) + delta), pausedRemaining: state.paused ? Math.max(0, (state.pausedRemaining || 0) + delta) : undefined });
+    };
+    $('#tPause').onclick = () => {
+      if (state.mode !== 'manual') { const a = adopt(); if (!a) return; return put({ ...a, paused: true, pausedRemaining: remainingNow() }); }
+      if (state.paused) { const rem = state.pausedRemaining ?? state.durationSec; put({ paused: false, startedAt: Date.now() - ((state.durationSec || 0) - rem) * 1000, pausedRemaining: undefined }); } else put({ paused: true, pausedRemaining: remainingNow() });
+    };
+    $('#tReset').onclick = () => { if (state.mode !== 'manual') { const a = adopt(); if (!a) return; return put({ ...a, startedAt: Date.now() }); } put({ startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
+    $('#tPlus').onclick = () => shift(60);
+    $('#tMinus').onclick = () => shift(-60);
     $('#tWarnSave').onclick = () => put({ warnMin: Number($('#tWarn').value) });
     $('#tMsgSave').onclick = () => put({ message: $('#tMsg').value.trim() });
     $('#tMsgClear').onclick = () => put({ message: '' });
