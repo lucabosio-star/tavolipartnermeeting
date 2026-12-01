@@ -47,7 +47,9 @@
   const showNav = (s, all) => !!(s.address || s.nav) && (s.type === 'serale' || all.filter(x => x.day === s.day)[0] === s);
   const typeBadge = s => { const l = t('types')[s.type || 'sessione']; return l ? `<span class="tbadge ${s.type}">${l}</span>` : ''; };
 
-  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); renderTabs(); render(); }
+  function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l)); const hl = $('#homelink'); if (hl) hl.textContent = l === 'fr' ? '← Accueil' : '← Home'; renderTabs(); render(); }
+  const goHome = e => { e.preventDefault(); tab = 'live'; location.hash = 'live'; renderTabs(); render(); window.scrollTo(0, 0); };
+  $('#homelink').onclick = goHome; $('#homehead').onclick = goHome;
   document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
   function renderTabs() {

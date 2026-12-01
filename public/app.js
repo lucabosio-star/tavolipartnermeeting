@@ -74,6 +74,7 @@
     lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l;
     document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
     document.title = t('title');
+    const hl = document.getElementById('homelink'); if (hl) hl.textContent = lang === 'fr' ? '← Accueil' : '← Home';
     render();
   }
   document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
