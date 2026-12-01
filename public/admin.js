@@ -303,7 +303,13 @@
     const TZ = '+01:00'; const slotDate = (d, t) => new Date(`${d}T${t}:00${TZ}`).getTime();
     const durOf = sl => Math.max(60, Math.round((slotDate(sl.day, sl.end) - slotDate(sl.day, sl.start)) / 1000));
     const fmt = sec => { const neg = sec < 0; sec = Math.abs(Math.round(sec)); const m = Math.floor(sec / 60), s2 = sec % 60; return (neg ? '−' : '') + `${m}:${String(s2).padStart(2, '0')}`; };
-    const curIdx = state.slotIndex ?? (() => { const now = Date.now(); const i = program.findIndex(sl => now >= slotDate(sl.day, sl.start) && now < slotDate(sl.day, sl.end)); return i >= 0 ? i : Math.max(0, program.findIndex(sl => slotDate(sl.day, sl.start) > now)); })();
+    // Slot di riferimento per "precedente / successivo": quello scelto dal telecomando, altrimenti quello in corso
+    // in agenda; se siamo tra due slot, "successivo" avvia il prossimo in programma.
+    const now0 = Date.now();
+    const liveIdx = program.findIndex(sl => now0 >= slotDate(sl.day, sl.start) && now0 < slotDate(sl.day, sl.end));
+    const upcomingIdx = program.findIndex(sl => slotDate(sl.day, sl.start) > now0);
+    const baseIdx = state.slotIndex ?? (liveIdx >= 0 ? liveIdx : (upcomingIdx >= 0 ? upcomingIdx - 1 : program.length - 1));
+    const curIdx = Math.max(0, Math.min(program.length - 1, baseIdx < 0 ? 0 : baseIdx));
     $('#panel').innerHTML = `
       <div class="card"><h2>Timer per lo speaker</h2>
         <p class="muted">Apri <a href="/timer" target="_blank">/timer</a> sul PC in sala e premi "Schermo intero": resta acceso da solo. Di default segue l'agenda. Da qui prendi il controllo come un telecomando: lo schermo si aggiorna entro 2 secondi. Sotto vedi esattamente quello che vede lo speaker.</p>
@@ -330,8 +336,8 @@
     const remainingNow = () => { if (state.mode !== 'manual') return null; const dur = state.durationSec || 0; return state.paused ? (state.pausedRemaining ?? dur) : dur - (Date.now() - (state.startedAt || Date.now())) / 1000; };
     const startSlot = i => { const sl = program[i]; if (!sl) return; return put({ mode: 'manual', slotIndex: i, title: sl.title, durationSec: durOf(sl), startedAt: Date.now(), paused: false, pausedRemaining: undefined }); };
     $('#tAgenda').onclick = () => put({ mode: 'agenda', slotIndex: undefined, startedAt: undefined, paused: false, title: '' });
-    $('#tPrev').onclick = () => startSlot(Math.max(0, (state.slotIndex ?? curIdx) - 1));
-    $('#tNext').onclick = () => startSlot(Math.min(program.length - 1, (state.slotIndex ?? curIdx - 1) + 1));
+    $('#tPrev').onclick = () => startSlot(Math.max(0, baseIdx - 1));
+    $('#tNext').onclick = () => startSlot(Math.min(program.length - 1, baseIdx + 1));
     $('#tStartSlot').onclick = () => startSlot(Number($('#tSlot').value));
     $('#tStartFree').onclick = () => put({ mode: 'manual', slotIndex: undefined, title: $('#tTitle').value.trim() || 'Intervento', durationSec: Math.max(1, Number($('#tMin').value)) * 60, startedAt: Date.now(), paused: false, pausedRemaining: undefined });
     $('#tPause').onclick = () => { if (state.mode !== 'manual') return toast('Prima avvia uno slot dal telecomando'); if (state.paused) { const rem = state.pausedRemaining ?? state.durationSec; put({ paused: false, startedAt: Date.now() - ((state.durationSec || 0) - rem) * 1000, pausedRemaining: undefined }); } else put({ paused: true, pausedRemaining: remainingNow() }); };
