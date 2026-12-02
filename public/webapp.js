@@ -12,7 +12,7 @@
       qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: lo staff la legge e, se utile a tutti, la pubblica con la risposta.',
       pendingApproval: 'In attesa di approvazione: la vedi solo tu', deleteQ: 'Elimina', deletedQ: 'Domanda eliminata',
       yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata! La vedrai pubblicata appena lo staff la approva.', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
-      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, deletePhoto: 'Elimina la mia foto', deletedPhoto: 'Foto eliminata', downloadOne: 'Scarica questa foto', zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
+      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, deletePhoto: 'Elimina la mia foto', deletedPhoto: 'Foto eliminata', downloadOne: 'Scarica questa foto', progress: (i, n, pct) => `Foto ${i} di ${n} · ${pct}%`, preparing: (i, n) => `Preparo la foto ${i} di ${n}…`, zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
       error: 'Qualcosa è andato storto, riprova.', tooMany: 'Hai raggiunto il limite per ora, riprova più tardi.' },
     fr: { live: 'Live', table: 'Ma table', qa: 'Questions', photos: 'Photos', info: 'Infos',
       types: { marker: '', sessione: '', workshop: 'Atelier', qa: 'Q&R', pausa: 'Pause', serale: 'Soirée', facoltativo: 'Facultatif' },
@@ -25,7 +25,7 @@
       qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la lit et, si elle est utile à tous, la publie avec la réponse.',
       pendingApproval: 'En attente d’approbation : toi seul la vois', deleteQ: 'Supprimer', deletedQ: 'Question supprimée',
       yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée ! Elle sera publiée dès que le staff l’aura approuvée.', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
-      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, deletePhoto: 'Supprimer ma photo', deletedPhoto: 'Photo supprimée', downloadOne: 'Télécharger cette photo', zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
+      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, deletePhoto: 'Supprimer ma photo', deletedPhoto: 'Photo supprimée', downloadOne: 'Télécharger cette photo', progress: (i, n, pct) => `Photo ${i} sur ${n} · ${pct}%`, preparing: (i, n) => `Préparation de la photo ${i} sur ${n}…`, zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
       error: 'Quelque chose a cloché, réessaie.', tooMany: 'Limite atteinte pour le moment, réessaie plus tard.' },
   };
   let lang = localStorage.getItem('lang') || ((navigator.language || 'it').toLowerCase().startsWith('fr') ? 'fr' : 'it');
@@ -157,28 +157,40 @@
     const savedName = localStorage.getItem('qaName') || '';
     app.innerHTML = `<div class="card"><h1>${t('photos')}</h1><p class="muted">${t('photosIntro')}</p>
       ${me ? '' : `<input type="text" id="phName" placeholder="${t('yourName')}" value="${esc(savedName)}" autocomplete="name"><p></p>`}
-      <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><p class="muted" id="phMsg"></p>
+      <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><div class="pbar hidden" id="phBar"><div class="pfill" id="phFill"></div></div><p class="muted" id="phMsg"></p>
       ${list.length ? `<button class="btn secondary" id="phZip">⬇ ${t('downloadAll')(list.length)}</button><p class="muted" id="zipMsg" style="margin-top:8px"></p>` : ''}</div>
       <div class="gallery">${list.length ? list.map(p => `<a class="ph ${p.mine ? 'mine' : ''}" href="#" data-id="${p.id}" title="${esc(p.author)}"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""><span>${p.mine ? '● ' : ''}${esc(p.author)}</span></a>`).join('') : `<p class="muted">${t('noPhotos')}</p>`}</div>
       <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><div class="row"><button class="btn small secondary" id="lbClose">${t('close')}</button><a class="btn small" id="lbDown" href="#" download>⬇ ${t('downloadOne')}</a><button class="btn small hidden" id="lbDel">🗑 ${t('deletePhoto')}</button></div></div>`;
+    // Upload con barra di avanzamento (XMLHttpRequest: fetch non espone i byte inviati).
+    const xhrUpload = (url, body, headers, onProgress) => new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(); x.open('POST', url); x.withCredentials = true;
+      Object.entries(headers || {}).forEach(([k, v]) => x.setRequestHeader(k, v));
+      x.upload.onprogress = ev => { if (ev.lengthComputable) onProgress(ev.loaded, ev.total); };
+      x.onload = () => { let data = {}; try { data = JSON.parse(x.responseText || '{}'); } catch (e) {} if (x.status >= 200 && x.status < 300) resolve(data); else reject(Object.assign(new Error(data.error || 'error'), { status: x.status, data })); };
+      x.onerror = () => reject(new Error('network')); x.send(body);
+    });
     $('#phFile').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const author = me ? '' : ($('#phName')?.value || '').trim(); if (!me) localStorage.setItem('qaName', author);
-      let n = 0; $('#phMsg').textContent = t('uploading');
-      for (const f of files) {
+      const bar = $('#phBar'), fill = $('#phFill'), msg = $('#phMsg'); bar.classList.remove('hidden'); fill.style.width = '0%';
+      const N = files.length; let n = 0;
+      const setBar = (i, frac) => { const pct = Math.min(100, Math.round(((i - 1) + Math.max(0, Math.min(1, frac))) / N * 100)); fill.style.width = pct + '%'; msg.textContent = t('progress')(i, N, pct); };
+      for (let i = 1; i <= N; i++) {
+        const f = files[i - 1];
         try {
+          msg.textContent = t('preparing')(i, N);
           const { full, thumb, w, h } = await shrink(f);
+          const withOrig = config.originals && f.size <= 30_000_000;
+          const part1 = full.size + thumb.size, total = part1 + (withOrig ? f.size : 0);
           const fd = new FormData(); fd.append('photo', full, 'photo.jpg'); fd.append('thumb', thumb, 'thumb.jpg'); fd.append('width', w); fd.append('height', h); fd.append('author', author);
-          const created = await api('/api/photos', { method: 'POST', body: fd }); n++; $('#phMsg').textContent = t('uploaded')(n);
+          const created = await xhrUpload('/api/photos', fd, {}, (loaded, tot) => setBar(i, (loaded / tot) * part1 / total)); n++;
           // Originale in alta risoluzione, in un secondo passaggio: se fallisce resta comunque la versione ridotta.
-          if (config.originals && f.size <= 30_000_000) {
-            $('#phMsg').textContent = t('uploaded')(n) + ' · ' + t('uploadingHq');
-            await fetch(`/api/photos/${created.id}/original`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'image/jpeg' }, body: f }).catch(() => {});
-            $('#phMsg').textContent = t('uploaded')(n);
-          }
-        } catch (err) { $('#phMsg').textContent = err.status === 429 ? t('tooMany') : t('error'); }
+          if (withOrig) { try { await xhrUpload(`/api/photos/${created.id}/original`, f, { 'content-type': f.type || 'image/jpeg' }, (loaded, tot) => setBar(i, (part1 + (loaded / tot) * f.size) / total)); } catch (e) {} }
+          setBar(i, 1);
+        } catch (err) { msg.textContent = err.status === 429 ? t('tooMany') : t('error'); fill.style.width = '0%'; await new Promise(r => setTimeout(r, 1500)); }
       }
-      setTimeout(renderPhotos, 600);
+      fill.style.width = '100%'; msg.textContent = t('uploaded')(n);
+      setTimeout(() => { bar.classList.add('hidden'); renderPhotos(); }, 900);
     };
     const zipBtn = $('#phZip');
     if (zipBtn) zipBtn.onclick = async () => {
