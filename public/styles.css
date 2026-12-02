@@ -296,3 +296,7 @@ label.btn { text-align: center; }
   .gfx .floor { grid-template-columns: repeat(2, 1fr); gap: 4px; }
   .gfx .legend { gap: 8px; font-size: 11px; }
 }
+
+.issues { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+.issues li { margin: 4px 0; }
+.issues .btn.small { padding: 4px 8px; font-size: 12px; margin-left: 4px; }
