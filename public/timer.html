@@ -32,6 +32,10 @@
   .scr .ft b { font-weight: 600; }
   .fs { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1.5vh; background: rgba(255,255,255,.15); color: inherit; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; font-family: inherit; }
   body.hidefs .fs { display: none; }
+  .snd { position: fixed; top: 1.5vh; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 8px 16px; font-size: 14px; cursor: pointer; font-family: inherit; display: none; }
+  body.needaudio .snd { display: block; }
+  body.flash::after { content: ''; position: fixed; inset: 0; background: #fff; opacity: .85; pointer-events: none; animation: flash .9s ease-out forwards; }
+  @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
   .mode { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: .3vh 1.2vh; margin-left: 1vh; font-size: 1.4vh; }
 </style>
 </head>
@@ -46,6 +50,7 @@
   <div class="ft"><span class="delay" id="delay"></span><span id="clock"></span></div>
 </div>
 <button class="fs" id="fs">⛶ Schermo intero</button>
+<button class="snd" id="snd">🔇 Audio spento: clicca per attivare i suoni del telecomando</button>
 <script>
 const $ = s => document.querySelector(s);
 const preview = new URLSearchParams(location.search).has('preview');
@@ -87,6 +92,30 @@ function paint() {
   const dl = $('#delay'); dl.textContent = dMin > 0 ? `Ritardo accumulato: +${dMin} min` : dMin < 0 ? `In anticipo di ${-dMin} min` : ''; dl.className = 'delay ' + (dMin > 0 ? 'late' : dMin < 0 ? 'early' : '');
   const d = new Date(now); $('#clock').innerHTML = `<b>${pad(d.getHours())}:${pad(d.getMinutes())}</b>`;
 }
+// Suoni dal telecomando (Web Audio, nessun file): "soft" = campanello a due note, "hard" = cicalino insistente.
+// Il browser sblocca l'audio solo dopo un clic: finché è bloccato compare l'avviso in alto.
+let actx = null, lastSoundAt = null;
+function audio() { try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {} return actx; }
+function tone(ctx, t0, freq, dur, type, gain) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t0); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05); }
+function playSound(kind) {
+  const ctx = audio(); if (!ctx || ctx.state !== 'running') return false;
+  const t0 = ctx.currentTime + 0.05;
+  if (kind === 'soft') { tone(ctx, t0, 880, 1.2, 'sine', 0.35); tone(ctx, t0 + 0.35, 1174.66, 1.6, 'sine', 0.35); }
+  else { for (let i = 0; i < 6; i++) { const t = t0 + i * 0.42; tone(ctx, t, 523.25, 0.3, 'sawtooth', 0.5); tone(ctx, t, 261.63, 0.3, 'square', 0.25); } document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash'); setTimeout(() => document.body.classList.remove('flash'), 1000); }
+  return true;
+}
+function checkSound() {
+  if (preview) return;                                   // l'anteprima nell'admin resta muta
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  const needs = !actx || actx.state !== 'running'; document.body.classList.toggle('needaudio', needs);
+  const snd = state.sound; if (!snd || bootAt == null || snd.at <= bootAt) return;
+  if (lastSoundAt == null) lastSoundAt = snd.at;          // il primo stato letto non suona (già suonato prima)
+  if (snd.at > lastSoundAt) { if (playSound(snd.kind)) lastSoundAt = snd.at; }
+}
+const unlock = () => { audio(); setTimeout(checkSound, 100); };
+document.addEventListener('click', unlock); document.addEventListener('keydown', unlock); document.addEventListener('touchstart', unlock, { passive: true });
+$('#snd').onclick = e => { e.stopPropagation(); unlock(); };
+setInterval(checkSound, 500);
 // Schermo sempre acceso (Wake Lock) e schermo intero
 let lock = null;
 async function keepAwake() { try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
