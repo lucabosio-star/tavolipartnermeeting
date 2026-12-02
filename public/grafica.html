@@ -82,8 +82,9 @@ const who = g => `<b>${esc(g.firstName)} ${esc(g.lastName)}</b><br><small>${esc(
 function tableSvg(t, seated) {
   const W = 230, H = 230, cx = W / 2, cy = H / 2, R = 72, r = 16, tr = 44;
   const n = Math.max(t.capacity, seated.length);
-  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tavolo ${t.id}">`;
-  s += `<circle class="table-circle" cx="${cx}" cy="${cy}" r="${tr}"/><text class="tnum" x="${cx}" y="${cy - 6}">${t.id}</text><text class="tname" x="${cx}" y="${cy + 14}">${esc(t.name).slice(0, 14)}</text><text class="tcap" x="${cx}" y="${cy + 27}">${seated.length}/${t.capacity}</text>`;
+  const num = t.number ?? t.id;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tavolo ${num}">`;
+  s += `<circle class="table-circle" cx="${cx}" cy="${cy}" r="${tr}"/><text class="tnum" x="${cx}" y="${cy - 6}">${num}</text><text class="tname" x="${cx}" y="${cy + 14}">${/^(tavolo|table)\s*\d+$/i.test((t.name || '').trim()) ? '' : esc(t.name).slice(0, 14)}</text><text class="tcap" x="${cx}" y="${cy + 27}">${seated.length}/${t.capacity}</text>`;
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / n, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
     const g = seated[i];
@@ -100,6 +101,7 @@ async function load() {
   if (r.status === 401) { location.href = '/admin?next=/grafica'; return; }
   const S = await r.json();
   byId = Object.fromEntries(S.guests.map(g => [g.id, g]));
+  S.tables.sort((a, b) => (a.number ?? a.id) - (b.number ?? b.id) || a.id - b.id);
   const byTable = new Map(S.tables.map(t => [t.id, []]));
   for (const g of S.guests) if (g.tableId != null && byTable.has(g.tableId)) byTable.get(g.tableId).push(g);
   for (const [, list] of byTable) {
