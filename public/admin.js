@@ -21,8 +21,13 @@
   window.addEventListener('hashchange', () => { const h = location.hash.replace('#', ''); if (TABS.includes(h) && h !== tab) { tab = h; localStorage.setItem('adminTab', tab); render(); } });
   let sortKey = 'lastName', sortDir = 1;
 
+  // L'aggiornamento automatico dei Tavoli live non deve ridisegnare la pagina mentre l'admin sta agendo:
+  // tendina di spostamento aperta, campo attivo o un tocco negli ultimi 20 secondi → si salta il giro.
+  let lastInteract = 0;
+  ['pointerdown', 'touchstart', 'focusin', 'keydown'].forEach(ev => document.addEventListener(ev, e => { if (e.target.closest && e.target.closest('#panel')) lastInteract = Date.now(); }, { passive: true }));
+  const busy = () => { const a = document.activeElement; const panel = $('#panel'); const since = Date.now() - lastInteract; return since < 20000 || (a && panel && panel.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName) && since < 90000) || (!!(panel && panel.querySelector('.actions:not(.hidden)')) && since < 90000); };
   async function refresh(silent) {
-    try { S = await api('/api/admin/state'); S.tables.sort((a, b) => (a.number ?? a.id) - (b.number ?? b.id) || a.id - b.id); if (!silent) render(); else if (tab === 'tavoli') render(); } catch (e) { if (e.message !== 'unauthorized') toast('Errore: ' + e.message); }
+    try { S = await api('/api/admin/state'); S.tables.sort((a, b) => (a.number ?? a.id) - (b.number ?? b.id) || a.id - b.id); if (!silent) render(); else if (tab === 'tavoli' && !busy()) render(); } catch (e) { if (e.message !== 'unauthorized') toast('Errore: ' + e.message); }
   }
 
   function renderLogin() {
