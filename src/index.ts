@@ -595,6 +595,13 @@ app.post('/api/quiz/submit', async c => {
     return respond((await db.prepare('SELECT * FROM guests WHERE id = ?').bind(g.id).first<GuestRow>())!);
   }
 
+  // --- Tavolo già deciso dall'admin prima del quiz (spostamento manuale): il quiz serve solo per l'archetipo.
+  if (g.table_id != null && tableMap.has(g.table_id)) {
+    await db.prepare(`UPDATE guests SET answers=?, vector=?, archetype=?, assigned_by=COALESCE(assigned_by, 'admin') WHERE id=? AND vector IS NULL`).bind(ansJson, vecJson, arch, g.id).run();
+    await log(db, 'assign', g.id, { table: g.table_id, by: 'admin-pre', vector });
+    return respond((await db.prepare('SELECT * FROM guests WHERE id = ?').bind(g.id).first<GuestRow>())!);
+  }
+
   // --- Ospite normale: tenta i tavoli in ordine di affinità. L'UPDATE è atomico:
   //     assegna solo se la persona è ancora libera E il tavolo ha ancora posto.
   //     Per gli esterni l'UPDATE pretende anche che il numero di colleghi già seduti non sia cambiato
