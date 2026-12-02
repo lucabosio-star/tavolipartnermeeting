@@ -111,7 +111,7 @@ function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<
 // Precaricato dall'agenda stampata sul retro dei badge; modificabile dall'admin (settings.program).
 export type Track = 'partner' | 'leadership';
 export type SlotType = 'marker' | 'sessione' | 'workshop' | 'qa' | 'pausa' | 'serale' | 'facoltativo';
-export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string; track?: Track; type?: SlotType; nav?: string }
+export interface Slot { day: string; start: string; end?: string; title: string; place?: string; address?: string; note?: string; track?: Track; type?: SlotType; nav?: string; block?: number }
 // Luoghi (dal brief): indirizzi corretti e link di navigazione ufficiali.
 const EATALY = { place: 'Eataly Lingotto', address: 'Via Ermanno Fenoglietti 14, 10126 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=Eataly+Torino+Lingotto,+Via+Ermanno+Fenoglietti+14,+10126+Torino&travelmode=driving' };
 const OGR = { place: 'SNODO · OGR Torino', address: 'Corso Castelfidardo 22, 10128 Torino', nav: 'https://www.google.com/maps/dir/?api=1&destination=OGR+Torino,+Corso+Castelfidardo+22,+10128+Torino&travelmode=driving' };
@@ -208,8 +208,28 @@ function agendaSlotIndex(program: Slot[], state: TimerState, now: number): numbe
   const started = todays.find(x => x.from > anchor && x.from <= now);
   return started ? started.i : null;
 }
+/**
+ * Programma per il timer: uno slot con `block` (minuti) viene spezzato in blocchi consecutivi
+ * ("Titolo · 2/11"), così il telecomando passa da un relatore all'altro dentro lo stesso slot.
+ * La webapp continua a mostrare lo slot intero.
+ */
+function expandForTimer(program: Slot[]): Slot[] {
+  const out: Slot[] = [];
+  const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+  for (const sl of program) {
+    const dur = sl.end ? mins(sl.end) - mins(sl.start) : 0;
+    if (!sl.block || dur <= sl.block) { out.push(sl); continue; }
+    const n = Math.ceil(dur / sl.block);
+    for (let k = 0; k < n; k++) {
+      const a = mins(sl.start) + k * sl.block, b = Math.min(a + sl.block, mins(sl.end!));
+      out.push({ ...sl, start: addMinutes(sl.start, k * sl.block), end: addMinutes(sl.start, b - mins(sl.start)), title: `${sl.title} · ${k + 1}/${n}` });
+    }
+  }
+  return out;
+}
 app.get('/api/timer', async c => {
-  const [state, program] = await Promise.all([getTimer(c.env.DB), getProgram(c.env.DB)]);
+  const [state, raw] = await Promise.all([getTimer(c.env.DB), getProgram(c.env.DB)]);
+  const program = expandForTimer(raw);
   const now = Date.now();
   return c.json({ state, program, now, agendaIndex: agendaSlotIndex(program, state, now) });
 });
@@ -996,7 +1016,8 @@ admin.put('/program', async c => {
   if (!Array.isArray(b.program)) return c.json({ error: 'bad_request' }, 400);
   const slots = normalizeProgram(b.program.map((x: Partial<Slot>) => ({ day: String(x.day ?? ''), start: String(x.start ?? ''), end: x.end ? String(x.end) : undefined,
     title: String(x.title ?? '').slice(0, 120), place: String(x.place ?? '').slice(0, 80), address: String(x.address ?? '').slice(0, 120), note: String(x.note ?? '').slice(0, 300),
-    track: x.track as Track, type: x.type as SlotType, nav: x.nav && /^https:\/\//.test(String(x.nav)) ? String(x.nav).slice(0, 300) : undefined })));
+    track: x.track as Track, type: x.type as SlotType, nav: x.nav && /^https:\/\//.test(String(x.nav)) ? String(x.nav).slice(0, 300) : undefined,
+    block: Number.isInteger(Number(x.block)) && Number(x.block) >= 1 && Number(x.block) <= 180 ? Number(x.block) : undefined })));
   await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('program', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(slots)).run();
   return c.json({ program: slots });
 });
