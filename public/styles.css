@@ -135,13 +135,27 @@ table.list select, table.list input[type=number], table.list input[type=text] { 
 code { background: var(--g4); padding: 1px 5px; border-radius: 3px; font-size: 12px; }
 
 /* ---- tabellone ---- */
-body.board { background: #fff; }
-.board .wrap { max-width: none; padding: 28px 40px; }
-.board h1 { font-size: 40px; }
-.board .grid { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 22px; }
-.board .tcard li { font-size: 15px; padding: 6px 0; }
-.board .tcard h3 { font-size: 18px; font-weight: 400; }
-.board .tcard h3 .num { color: var(--red); font-size: 34px; font-weight: 300; margin-right: 10px; }
+/* Tabellone per proiettore: tutto in una schermata, misure in vh/vw. 6×2 su schermi larghi (16:9), 4×3 altrimenti. */
+body.board { background: #fff; overflow: hidden; }
+.board .wrap { max-width: none; height: 100vh; min-height: 0; padding: 1.6vh 1.6vw 1.2vh; display: flex; flex-direction: column; gap: 1.2vh; overflow: hidden; }
+.board header.top { margin: 0; padding: 0 0 1vh; flex: 0 0 auto; }
+.board .kicker { font-size: 1.5vh; }
+.board .claim { font-size: 3.2vh; line-height: 1.1; }
+.board header.top .logo { height: 4.4vh !important; }
+.board header.top .btn.small { padding: .6vh 1.2vh; font-size: 1.4vh; }
+.board .grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 1.2vh 1vw; }
+@media (min-aspect-ratio: 3/2) { .board .grid { grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); } }
+.board .tcard { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: .9vh 1vw 1vh; margin: 0; }
+.board .tcard h3 { font-size: 1.9vh; font-weight: 400; margin: 0 0 .5vh; padding-bottom: .5vh; display: flex; justify-content: space-between; align-items: baseline; flex: 0 0 auto; }
+.board .tcard h3 .num { color: var(--red); font-size: 4.2vh; font-weight: 300; margin-right: .6vw; line-height: 1; }
+.board .tcard h3 .cap { font-size: 1.5vh; }
+.board .tcard ul { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.board .tcard { font-size: 2vh; }
+.board .tcard li { font-size: 1em; line-height: 1.2; padding: .3vh 0; display: block; border-bottom: 1px solid var(--g3); border-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board .tcard li:last-child { border-bottom: 0; }
+.board .tcard li .co { display: block; font-size: .64em; color: var(--g1); line-height: 1.15; margin-top: .1vh; overflow: hidden; text-overflow: ellipsis; }
+.board .tcard li.fac { font-weight: 600; }
+.board .tcard li.fac > span:first-child::before { content: '★ '; color: var(--red); }
 
 /* ricerca facilitatore in Setup */
 .facsearch { position: relative; display: block; min-width: 220px; }
