@@ -108,9 +108,10 @@ function checkSound() {
   if (preview) return;                                   // l'anteprima nell'admin resta muta
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   const needs = !actx || actx.state !== 'running'; document.body.classList.toggle('needaudio', needs);
-  const snd = state.sound; if (!snd || bootAt == null || snd.at <= bootAt) return;
-  if (lastSoundAt == null) lastSoundAt = snd.at;          // il primo stato letto non suona (già suonato prima)
-  if (snd.at > lastSoundAt) { if (playSound(snd.kind)) lastSoundAt = snd.at; }
+  const snd = state.sound; if (!snd || bootAt == null || snd.at <= bootAt) return;   // suoni precedenti all'apertura: ignorati
+  if (lastSoundAt != null && snd.at <= lastSoundAt) return;                            // già suonato
+  if (Date.now() + skew - snd.at > 15000) { lastSoundAt = snd.at; return; }            // troppo vecchio (audio era bloccato): non suonare in ritardo
+  if (playSound(snd.kind)) lastSoundAt = snd.at;
 }
 const unlock = () => { audio(); setTimeout(checkSound, 100); };
 document.addEventListener('click', unlock); document.addEventListener('keydown', unlock); document.addEventListener('touchstart', unlock, { passive: true });
