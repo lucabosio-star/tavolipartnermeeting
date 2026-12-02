@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Tabellone tavoli</title>
 <link rel="icon" href="/img/danfoss-logo.png">
-<link rel="stylesheet" href="/styles.css?v=202612021042">
+<link rel="stylesheet" href="/styles.css?v=202612021420">
 </head>
 <body class="board">
 <div class="wrap">
@@ -16,7 +16,7 @@
 </div>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-async function load() {
+let load = async function () {
   const r = await fetch('/api/admin/state', { credentials: 'same-origin' });
   if (r.status === 401) { location.href = '/admin?next=/board'; return; }
   const s = await r.json();
@@ -26,10 +26,18 @@ async function load() {
   document.getElementById('grid').innerHTML = s.tables.map(t => {
     const list = (byTable.get(t.id) || []).sort((a, b) => (b.facilitatorTableId === t.id) - (a.facilitatorTableId === t.id) || a.lastName.localeCompare(b.lastName));
     return `<div class="tcard"><h3><span><span class="num">${t.number ?? t.id}</span>${/^(tavolo|table)\s*\d+$/i.test((t.name || '').trim()) ? '' : esc(t.name)}</span><span class="cap">${list.length}/${t.capacity}</span></h3>
-      <ul>${list.map(g => `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}"><span>${esc(g.firstName)} ${esc(g.lastName)}</span><span class="co">${esc(g.company)}</span></li>`).join('')}</ul></div>`;
+      <ul>${list.map(g => `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}"><span>${esc(g.firstName)} ${esc(g.lastName)}</span>${g.internal ? '' : `<span class="co">${esc(g.company)}</span>`}</li>`).join('')}</ul></div>`;
   }).join('');
 }
-load(); setInterval(load, 15000);
+// Adattamento al proiettore: se una card non contiene tutti i nomi, riduce il carattere di quella card finché entra.
+function fit() {
+  document.querySelectorAll('.tcard').forEach(c => {
+    const ul = c.querySelector('ul'); let size = 2.3; c.style.fontSize = size + 'vh';
+    for (let i = 0; i < 16 && ul.scrollHeight > ul.clientHeight + 1 && size > 0.9; i++) { size -= 0.1; c.style.fontSize = size.toFixed(2) + 'vh'; }
+  });
+}
+const _load = load; load = async () => { await _load(); fit(); };
+load(); setInterval(load, 15000); window.addEventListener('resize', fit);
 </script>
 </body>
 </html>
