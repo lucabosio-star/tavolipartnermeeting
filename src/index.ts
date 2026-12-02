@@ -222,10 +222,15 @@ function expandForTimer(program: Slot[]): Slot[] {
   for (const sl of program) {
     const dur = sl.end ? mins(sl.end) - mins(sl.start) : 0;
     if (!sl.block || dur <= sl.block) { out.push(sl); continue; }
-    const n = Math.ceil(dur / sl.block);
+    // Numero di blocchi = durata / minuti indicati (arrotondato); i minuti vengono poi ripartiti in parti uguali,
+    // così non resta un ultimo blocco "monco" (105 min con 12 → 9 blocchi: sei da 12 e tre da 11).
+    const n = Math.max(2, Math.round(dur / sl.block));
+    const base = Math.floor(dur / n), extra = dur - base * n;
+    let off = 0;
     for (let k = 0; k < n; k++) {
-      const a = mins(sl.start) + k * sl.block, b = Math.min(a + sl.block, mins(sl.end!));
-      out.push({ ...sl, start: addMinutes(sl.start, k * sl.block), end: addMinutes(sl.start, b - mins(sl.start)), title: `${sl.title} · ${k + 1}/${n}` });
+      const len = base + (k < extra ? 1 : 0);
+      out.push({ ...sl, start: addMinutes(sl.start, off), end: addMinutes(sl.start, off + len), title: `${sl.title} · ${k + 1}/${n}` });
+      off += len;
     }
   }
   return out;
