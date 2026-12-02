@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Tabellone tavoli</title>
 <link rel="icon" href="/img/danfoss-logo.png">
-<link rel="stylesheet" href="/styles.css?v=202612020735">
+<link rel="stylesheet" href="/styles.css?v=202612020902">
 </head>
 <body class="board">
 <div class="wrap">
@@ -20,11 +20,12 @@ async function load() {
   const r = await fetch('/api/admin/state', { credentials: 'same-origin' });
   if (r.status === 401) { location.href = '/admin?next=/board'; return; }
   const s = await r.json();
+  s.tables.sort((a, b) => (a.number ?? a.id) - (b.number ?? b.id) || a.id - b.id);
   const byTable = new Map(s.tables.map(t => [t.id, []]));
   for (const g of s.guests) if (g.tableId != null) byTable.get(g.tableId)?.push(g);
   document.getElementById('grid').innerHTML = s.tables.map(t => {
     const list = (byTable.get(t.id) || []).sort((a, b) => (b.facilitatorTableId === t.id) - (a.facilitatorTableId === t.id) || a.lastName.localeCompare(b.lastName));
-    return `<div class="tcard"><h3><span><span class="num">${t.id}</span>${esc(t.name)}</span><span class="cap">${list.length}/${t.capacity}</span></h3>
+    return `<div class="tcard"><h3><span><span class="num">${t.number ?? t.id}</span>${/^(tavolo|table)\s*\d+$/i.test((t.name || '').trim()) ? '' : esc(t.name)}</span><span class="cap">${list.length}/${t.capacity}</span></h3>
       <ul>${list.map(g => `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}"><span>${esc(g.firstName)} ${esc(g.lastName)}</span><span class="co">${esc(g.company)}</span></li>`).join('')}</ul></div>`;
   }).join('');
 }

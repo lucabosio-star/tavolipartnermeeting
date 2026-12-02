@@ -92,7 +92,7 @@ window.TavoloGame = (() => {
         <p class="muted">${t('intro')}</p>
         ${config.locked && !inv ? `<p class="err">${t('locked')}</p>` : ''}
         ${state.inviteError ? `<p class="err">${t('inviteInvalid')}</p>` : ''}
-        ${inv ? `<p><b>${t('inviteHi')(esc(inv.firstName))}</b></p>${inv.facilitatorTable ? `<p class="muted">${t('facilitatorIntro')(inv.facilitatorTable.id)}</p>` : ''}
+        ${inv ? `<p><b>${t('inviteHi')(esc(inv.firstName))}</b></p>${inv.facilitatorTable ? `<p class="muted">${t('facilitatorIntro')(inv.facilitatorTable.number ?? inv.facilitatorTable.id)}</p>` : ''}
                  <input type="text" value="${esc(inv.firstName + ' ' + inv.lastName)}" disabled>`
               : state.adding ? `<p><b>${t('addTitle')}</b></p><p class="muted">${t('addHint')}</p>
                  <div class="addform"><input type="text" id="af" placeholder="${t('firstName')}" autocapitalize="words" autocomplete="given-name">
@@ -204,7 +204,7 @@ window.TavoloGame = (() => {
     }
     state.guest = result.guest; onChange(state.guest);
     const wait = Math.max(0, 2600 - (Date.now() - started));
-    const tableNo = result.guest.table ? result.guest.table.id : null;
+    const tableNo = result.guest.table ? (result.guest.table.number ?? result.guest.table.id) : null;
     await spinTo(tableNo, wait + 600);
     renderResult(result.guest, true);
   }
@@ -253,7 +253,7 @@ window.TavoloGame = (() => {
       </div>`;
     }).join('');
     const tableBlock = g.table
-      ? `<div class="big-table"><div class="muted">${t('yourTable')}</div><div class="n">${g.table.id}</div>${g.table.name ? `<div class="name">${esc(g.table.name)}</div>` : ''}${g.facilitatorTable ? `<p class="muted" style="margin-top:8px">★ ${t('facilitatorBadge')(g.facilitatorTable.id)}</p>` : ''}</div>`
+      ? `<div class="big-table"><div class="muted">${t('yourTable')}</div><div class="n">${g.table.number ?? g.table.id}</div>${g.table.name && !/^(tavolo|table)\s*\d+$/i.test(g.table.name.trim()) ? `<div class="name">${esc(g.table.name)}</div>` : ''}${g.facilitatorTable ? `<p class="muted" style="margin-top:8px">★ ${t('facilitatorBadge')(g.facilitatorTable.number ?? g.facilitatorTable.id)}</p>` : ''}</div>`
       : g.revealLater ? `<p class="center">${t('revealLater')}</p>`
       : g.waitingTable ? `<p class="err center">${t('waiting')}</p>` : '';
     app.innerHTML = `

@@ -87,6 +87,9 @@ async function loadTableStates(db: D1Database): Promise<{ rows: TableRow[]; stat
   return { rows, states };
 }
 
+/** Numero del tavolo mostrato agli ospiti: quello scritto nel nome ("Tavolo 2" → 2), non l'id interno. */
+export function tableNumber(t: { id: number; name: string | null }): number { const m = /\d+/.exec(t.name || ''); return m ? Number(m[0]) : t.id; }
+const tableInfo = (t: { id: number; name: string | null }) => ({ id: t.id, number: tableNumber(t), name: t.name || '' });
 function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<string, string>, locale: Locale) {
   const done = !!g.vector;
   const reveal = settings.reveal !== '0';
@@ -95,11 +98,11 @@ function guestView(g: GuestRow, tables: Map<number, TableRow>, settings: Record<
     id: g.id, firstName: g.first_name, lastName: g.last_name, company: g.company,
     consent: !!g.consent_at, done, locked: settings.locked === '1',
     isFacilitator: g.facilitator_table_id != null,
-    facilitatorTable: g.facilitator_table_id != null ? { id: g.facilitator_table_id, name: tables.get(g.facilitator_table_id)?.name ?? '' } : null,
+    facilitatorTable: g.facilitator_table_id != null ? tableInfo({ id: g.facilitator_table_id, name: tables.get(g.facilitator_table_id)?.name ?? '' }) : null,
     archetype: done && g.archetype ? describeArchetype(g.archetype, locale) : null,
     vector: done ? parseJson<number[]>(g.vector, []) : null,
     traits: done ? describeTraits(parseJson<number[]>(g.vector, []), parseJson<string[]>(g.quiz_question_ids, []), parseJson<Record<string, number>>(g.answers, {}), locale) : null,
-    table: done && reveal && table ? { id: table.id, name: table.name } : null,
+    table: done && reveal && table ? tableInfo(table) : null,
     waitingTable: done && !g.table_id,     // quiz fatto ma nessun posto libero: l'admin interviene
     revealLater: done && !reveal,
     assignedAt: g.assigned_at ? g.assigned_at.replace(' ', 'T') + (g.assigned_at.endsWith('Z') ? '' : 'Z') : null,
@@ -401,7 +404,7 @@ app.get('/api/invite/:token', async c => {
   if (!g) return c.json({ error: 'not_found' }, 404);
   const t = g.facilitator_table_id != null ? await c.env.DB.prepare('SELECT id, name FROM tables WHERE id = ?').bind(g.facilitator_table_id).first<TableRow>() : null;
   return c.json({ guest: { id: g.id, firstName: g.first_name, lastName: g.last_name, company: g.company, done: !!g.vector,
-    facilitatorTable: t ? { id: t.id, name: t.name } : null } });
+    facilitatorTable: t ? tableInfo(t) : null } });
 });
 
 /** L'utente sceglie il proprio nome (o arriva da un link personale) e accetta l'informativa. */
@@ -702,7 +705,7 @@ admin.get('/state', async c => {
   const ph = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN original_key IS NOT NULL THEN 1 ELSE 0 END) AS originals, SUM(starred) AS starred FROM photos WHERE hidden = 0').first<{ n: number; originals: number; starred: number }>();
   return c.json({
     settings: s,
-    tables: t.results.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) })),
+    tables: t.results.map(r => ({ id: r.id, number: tableNumber(r), name: r.name, capacity: r.capacity, seed: parseJson<number[] | null>(r.seed_vector, null) })),
     guests,
     dimensions: DIMENSIONS.map(d => ({ key: d.key, low: d.low.it, high: d.high.it })),
     together: groups.results.map(gr => ({ id: gr.id, name: gr.name, members: guests.filter(x => x.togetherId === gr.id).map(x => x.id) })),
@@ -746,6 +749,14 @@ admin.put('/tables', async c => {
   const existing = await db.prepare('SELECT id FROM tables').all<{ id: number }>();
   const keep = new Set<number>();
   const stmts: D1PreparedStatement[] = [];
+  // Il numero mostrato agli ospiti è quello nel nome: due tavoli con lo stesso nome o numero sarebbero indistinguibili
+  const seenName = new Map<string, number>(), seenNum = new Map<number, number>();
+  for (const t of body.tables) {
+    const nm = String(t.name ?? '').trim().toLowerCase(), num = tableNumber({ id: Number(t.id), name: String(t.name ?? '') });
+    if (nm && seenName.has(nm)) return c.json({ error: 'duplicate_name', name: String(t.name), tables: [seenName.get(nm), Number(t.id)] }, 409);
+    if (seenNum.has(num)) return c.json({ error: 'duplicate_number', number: num, tables: [seenNum.get(num), Number(t.id)] }, 409);
+    if (nm) seenName.set(nm, Number(t.id)); seenNum.set(num, Number(t.id));
+  }
   for (const t of body.tables) {
     const id = Number(t.id);
     if (!Number.isInteger(id) || id < 1 || id > 999) return c.json({ error: 'invalid_table_id' }, 400);

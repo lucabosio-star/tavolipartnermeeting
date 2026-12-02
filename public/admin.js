@@ -22,7 +22,7 @@
   let sortKey = 'lastName', sortDir = 1;
 
   async function refresh(silent) {
-    try { S = await api('/api/admin/state'); if (!silent) render(); else if (tab === 'tavoli') render(); } catch (e) { if (e.message !== 'unauthorized') toast('Errore: ' + e.message); }
+    try { S = await api('/api/admin/state'); S.tables.sort((a, b) => (a.number ?? a.id) - (b.number ?? b.id) || a.id - b.id); if (!silent) render(); else if (tab === 'tavoli') render(); } catch (e) { if (e.message !== 'unauthorized') toast('Errore: ' + e.message); }
   }
 
   function renderLogin() {
@@ -69,7 +69,9 @@
 
   async function saveSettings(patch) { try { S.settings = (await api('/api/admin/settings', { method: 'PUT', body: patch })).settings; toast('Salvato'); } catch (e) { toast('Errore: ' + e.message); } }
 
-  const tableOptions = (sel) => `<option value="">— nessuno —</option>` + S.tables.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${t.id} ${esc(t.name)}</option>`).join('');
+  const tlabel = t => t ? (/^(tavolo|table)\s*\d+$/i.test((t.name || '').trim()) ? esc(t.name) : `Tavolo ${t.number ?? t.id} · ${esc(t.name)}`) : '';
+  const tlabelById = id => { const t = S.tables.find(x => x.id === id); return t ? tlabel(t) : `tavolo ${id}`; };
+  const tableOptions = (sel) => `<option value="">— nessuno —</option>` + S.tables.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${tlabel(t)}</option>`).join('');
 
   function renderTables() {
     const byTable = new Map(S.tables.map(t => [t.id, []]));
@@ -84,7 +86,7 @@
         const nF = list.filter(g => g.gender === 'F').length, nM = list.filter(g => g.gender === 'M').length;
         const nExt = list.filter(g => !g.internal).length, minExt = Number(S.settings.min_external) || 0;
         const extWarn = minExt > 0 && list.length > 0 && nExt < minExt;
-        return `<div class="tcard"><h3><span>${t.id} · ${esc(t.name)}</span><span class="cap ${full ? 'full' : ''}" title="${nM} uomini, ${nF} donne, ${nExt} di aziende esterne">${list.length}/${t.capacity} <small>(${nM}M ${nF}F · <span class="${extWarn ? 'warn' : ''}">${nExt} est.</span>)</small></span></h3>
+        return `<div class="tcard"><h3><span>${tlabel(t)}</span><span class="cap ${full ? 'full' : ''}" title="${nM} uomini, ${nF} donne, ${nExt} di aziende esterne">${list.length}/${t.capacity} <small>(${nM}M ${nF}F · <span class="${extWarn ? 'warn' : ''}">${nExt} est.</span>)</small></span></h3>
           ${t.seed ? `<div class="muted" style="font-size:11px;margin-bottom:4px">Profilo: ${dimLbl(t.seed)}</div>` : '<div class="muted" style="font-size:11px;margin-bottom:4px">Facilitatore non ancora giocato</div>'}
           <ul>${list.map(g => { const alone = !g.internal && g.togetherId == null && S.settings.buddies !== '0' && list.filter(x => x.groupKey === g.groupKey && x.togetherId == null).length === 1; return `<li class="${g.facilitatorTableId === t.id ? 'fac' : ''}" title="${esc(g.archetype || '')}">
               <span class="person" data-person="${g.id}">${g.facilitatorTableId === t.id ? '★ ' : ''}${esc(g.firstName)} ${esc(g.lastName)}${g.togetherId != null ? ` <span title="Gruppo stesso tavolo${(S.together || []).find(x => x.id === g.togetherId)?.name ? ': ' + esc((S.together || []).find(x => x.id === g.togetherId).name) : ''}">⛓</span>` : ''}</span>
@@ -116,7 +118,7 @@
   function renderGuests() {
     const f = filter.toLowerCase();
     const statusOf = g => g.done ? 3 : g.started ? 2 : g.consent ? 1 : 0;
-    const val = g => ({ lastName: g.lastName, firstName: g.firstName, company: g.company, department: g.department, gender: g.gender, status: statusOf(g), archetype: g.archetype || '', tableId: g.tableId ?? 999, facilitatorTableId: g.facilitatorTableId ?? 999 })[sortKey];
+    const val = g => ({ lastName: g.lastName, firstName: g.firstName, company: g.company, department: g.department, gender: g.gender, status: statusOf(g), archetype: g.archetype || '', tableId: g.tableId != null ? (S.tables.find(t => t.id === g.tableId)?.number ?? g.tableId) : 999, facilitatorTableId: g.facilitatorTableId != null ? (S.tables.find(t => t.id === g.facilitatorTableId)?.number ?? g.facilitatorTableId) : 999 })[sortKey];
     const cmp = (a, b) => { const x = val(a), y = val(b); const r = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'it', { sensitivity: 'base' }); return (r || a.lastName.localeCompare(b.lastName, 'it')) * sortDir; };
     const list = S.guests.filter(g => !f || `${g.firstName} ${g.lastName} ${g.company} ${g.department}`.toLowerCase().includes(f)).sort(cmp);
     const th = (key, label) => `<th class="sortable ${sortKey === key ? 'on' : ''}" data-sort="${key}">${label}${sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
@@ -158,7 +160,8 @@
     $('#panel').innerHTML = `
       <div class="card"><h2>1. Tavoli</h2>
         <div class="row">Crea <input type="number" id="genN" min="1" max="99" value="${S.tables.length || 12}" style="width:70px"> tavoli da <input type="number" id="genC" min="1" max="50" value="${S.settings.default_capacity || 10}" style="width:70px"> posti <button class="btn small" id="gen">Genera mancanti</button></div>
-        <div class="scrollx"><table class="list"><thead><tr><th>N.</th><th>Nome (tema del tavolo)</th><th>Posti</th><th>Facilitatore</th><th>Link personale per il test</th><th></th></tr></thead><tbody id="tbody">
+        ${(() => { const seen = {}; const dups = []; S.tables.forEach(t => { const n = t.number ?? t.id; (seen[n] = seen[n] || []).push(t); }); Object.values(seen).forEach(l => { if (l.length > 1) dups.push(l); }); return dups.length ? `<p class="err"><b>Attenzione:</b> ${dups.map(l => `il numero ${l[0].number} compare in ${l.length} tavoli (ID ${l.map(t => t.id).join(', ')})`).join('; ')}. Gli ospiti vedono il numero scritto nel nome: rinomina per evitare confusione.</p>` : ''; })()}
+        <div class="scrollx"><table class="list"><thead><tr><th title="Identificativo interno: non è quello che vedono gli ospiti">ID</th><th>Nome (il numero nel nome è quello mostrato agli ospiti)</th><th>Posti</th><th>Facilitatore</th><th>Link personale per il test</th><th></th></tr></thead><tbody id="tbody">
           ${S.tables.map(t => { const fac = S.guests.find(g => g.facilitatorTableId === t.id); return `<tr><td>${t.id}</td><td><input type="text" data-name="${t.id}" value="${esc(t.name)}" style="width:100%"></td><td><input type="number" data-cap="${t.id}" value="${t.capacity}" min="1" max="50" style="width:70px"></td>
             <td class="facell">${fac
               ? `<span class="facname">★ ${esc(fac.firstName)} ${esc(fac.lastName)} <small class="muted">${esc(fac.company)}</small></span> <button class="btn small secondary" data-facclear="${t.id}" title="Rimuovi facilitatore">✕</button>`
@@ -189,14 +192,14 @@
     };
     $('#saveTables').onclick = () => saveTables(S.tables.map(t => ({ id: t.id, name: p.querySelector(`[data-name="${t.id}"]`).value, capacity: Number(p.querySelector(`[data-cap="${t.id}"]`).value) })));
     const setFac = async (guestId, tid) => { try { await api(`/api/admin/guests/${guestId}/facilitator`, { method: 'POST', body: { tableId: tid } }); toast('Facilitatore aggiornato'); await refresh(); } catch (e) { toast('Errore: ' + (e.data?.error || e.message)); } };
-    p.querySelectorAll('button[data-facclear]').forEach(b => b.onclick = () => { const tid = Number(b.dataset.facclear); const prev = S.guests.find(g => g.facilitatorTableId === tid); if (prev && confirm(`Rimuovere ${prev.firstName} ${prev.lastName} come facilitatore del tavolo ${tid}?`)) setFac(prev.id, null); });
+    p.querySelectorAll('button[data-facclear]').forEach(b => b.onclick = () => { const tid = Number(b.dataset.facclear); const prev = S.guests.find(g => g.facilitatorTableId === tid); if (prev && confirm(`Rimuovere ${prev.firstName} ${prev.lastName} come facilitatore (${tlabelById(tid)})?`)) setFac(prev.id, null); });
     p.querySelectorAll('input[data-facq]').forEach(inp => {
       const tid = Number(inp.dataset.facq); const box = p.querySelector(`[data-facsugg="${tid}"]`);
       const show = () => {
         const q = inp.value.trim().toLowerCase();
         if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
         const hits = S.guests.filter(g => `${g.firstName} ${g.lastName} ${g.lastName} ${g.firstName} ${g.company}`.toLowerCase().includes(q)).slice(0, 8);
-        box.innerHTML = hits.length ? hits.map(g => `<div class="sugg-item" data-g="${g.id}"><b>${esc(g.lastName)}</b> ${esc(g.firstName)} <small class="muted">${esc(g.company)}${g.facilitatorTableId != null ? ` · già facilitatore tavolo ${g.facilitatorTableId}` : ''}</small></div>`).join('') : '<div class="sugg-item muted">Nessun risultato</div>';
+        box.innerHTML = hits.length ? hits.map(g => `<div class="sugg-item" data-g="${g.id}"><b>${esc(g.lastName)}</b> ${esc(g.firstName)} <small class="muted">${esc(g.company)}${g.facilitatorTableId != null ? ` · già facilitatore (${tlabelById(g.facilitatorTableId)})` : ''}</small></div>`).join('') : '<div class="sugg-item muted">Nessun risultato</div>';
         box.classList.remove('hidden');
         box.querySelectorAll('.sugg-item[data-g]').forEach(it => it.onmousedown = e => { e.preventDefault(); setFac(Number(it.dataset.g), tid); });
       };
@@ -205,10 +208,10 @@
     });
     p.querySelectorAll('button[data-copy]').forEach(b => b.onclick = () => copy(inviteUrl(b.dataset.copy)));
     $('#copyAll').onclick = () => {
-      const lines = S.tables.map(t => { const f = S.guests.find(g => g.facilitatorTableId === t.id); return f && f.inviteToken ? `Tavolo ${t.id} ${t.name} - ${f.firstName} ${f.lastName} - ${inviteUrl(f.inviteToken)}` : `Tavolo ${t.id} ${t.name} - (nessun facilitatore)`; });
+      const lines = S.tables.map(t => { const f = S.guests.find(g => g.facilitatorTableId === t.id); const lab = tlabel(t).replace(/&amp;/g, '&'); return f && f.inviteToken ? `${lab} - ${f.firstName} ${f.lastName} - ${inviteUrl(f.inviteToken)}` : `${lab} - (nessun facilitatore)`; });
       copy(lines.join('\n'));
     };
-    p.querySelectorAll('button[data-rm]').forEach(b => b.onclick = () => { if (confirm(`Eliminare il tavolo ${b.dataset.rm}?`)) saveTables(S.tables.filter(t => t.id !== Number(b.dataset.rm)).map(t => ({ id: t.id, name: t.name, capacity: t.capacity }))); });
+    p.querySelectorAll('button[data-rm]').forEach(b => b.onclick = () => { if (confirm(`Eliminare ${tlabelById(Number(b.dataset.rm))}?`)) saveTables(S.tables.filter(t => t.id !== Number(b.dataset.rm)).map(t => ({ id: t.id, name: t.name, capacity: t.capacity }))); });
     $('#csvFile').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => $('#csv').value = t); };
     const imp = async mode => {
       const csv = $('#csv').value; if (!csv.trim()) return toast('CSV vuoto');
@@ -240,7 +243,7 @@
         <div id="togList">${(S.together || []).map(gr => `
           <div class="tog" data-tog="${gr.id}">
             <div class="row"><input type="text" data-togname="${gr.id}" value="${esc(gr.name)}" placeholder="Nome del gruppo (facoltativo)" style="width:260px"> <button class="btn small secondary" data-togdel="${gr.id}" title="Elimina gruppo">🗑</button></div>
-            <div class="chips">${gr.members.map(id => { const g = S.guests.find(x => x.id === id); return g ? `<span class="chip">${esc(g.firstName)} ${esc(g.lastName)} <small class="muted">${esc(g.company)}</small>${g.tableId != null ? ` <small class="muted">· tav. ${g.tableId}</small>` : ''} <button data-togrm="${gr.id}:${g.id}" title="Togli">✕</button></span>` : ''; }).join('') || '<span class="muted">Nessuno ancora</span>'}</div>
+            <div class="chips">${gr.members.map(id => { const g = S.guests.find(x => x.id === id); return g ? `<span class="chip">${esc(g.firstName)} ${esc(g.lastName)} <small class="muted">${esc(g.company)}</small>${g.tableId != null ? ` <small class="muted">· ${tlabelById(g.tableId)}</small>` : ''} <button data-togrm="${gr.id}:${g.id}" title="Togli">✕</button></span>` : ''; }).join('') || '<span class="muted">Nessuno ancora</span>'}</div>
             <span class="facsearch"><input type="text" data-togq="${gr.id}" placeholder="Aggiungi persona…" autocomplete="off"><div class="sugg hidden" data-togsugg="${gr.id}"></div></span>
           </div>`).join('')}</div>
         <p><button class="btn small" id="togAdd">+ Nuovo gruppo</button></p>
@@ -278,7 +281,7 @@
 
   async function saveTables(tables) {
     try { await api('/api/admin/tables', { method: 'PUT', body: { tables } }); toast('Tavoli salvati'); await refresh(); }
-    catch (e) { toast({ table_not_empty: `Il tavolo ${e.data?.table} non è vuoto`, capacity_below_occupancy: `Tavolo ${e.data?.table}: capienza sotto gli occupanti (${e.data?.occupancy})` }[e.data?.error] || 'Errore: ' + (e.data?.error || e.message)); }
+    catch (e) { toast({ table_not_empty: `${tlabelById(e.data?.table)} non è vuoto`, capacity_below_occupancy: `${tlabelById(e.data?.table)}: capienza sotto gli occupanti (${e.data?.occupancy})`, duplicate_name: `Nome doppio: "${e.data?.name}" è usato da due tavoli (ID ${(e.data?.tables || []).join(' e ')}). Ogni tavolo deve avere un nome diverso.`, duplicate_number: `Numero doppio: il numero ${e.data?.number} compare nel nome di due tavoli (ID ${(e.data?.tables || []).join(' e ')}). Gli ospiti vedono il numero scritto nel nome.` }[e.data?.error] || 'Errore: ' + (e.data?.error || e.message)); }
   }
 
   // ---------------- Programma
