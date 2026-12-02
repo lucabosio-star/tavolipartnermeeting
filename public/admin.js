@@ -14,7 +14,11 @@
 
   const inviteUrl = tok => `${location.origin}/?invite=${tok}`;
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('Link copiato'); } catch { prompt('Copia il link:', txt); } };
-  let S = null; let tab = localStorage.getItem('adminTab') || 'tavoli'; let filter = ''; let timer;
+  const TABS = ['tavoli', 'invitati', 'setup', 'regole', 'programma', 'timer', 'domande', 'foto', 'log'];
+  // /admin#timer apre direttamente una tab (link salvabile sul telefono); altrimenti l'ultima usata
+  const hashTab = location.hash.replace('#', '');
+  let S = null; let tab = TABS.includes(hashTab) ? hashTab : (localStorage.getItem('adminTab') || 'tavoli'); let filter = ''; let timer;
+  window.addEventListener('hashchange', () => { const h = location.hash.replace('#', ''); if (TABS.includes(h) && h !== tab) { tab = h; localStorage.setItem('adminTab', tab); render(); } });
   let sortKey = 'lastName', sortDir = 1;
 
   async function refresh(silent) {
@@ -59,7 +63,7 @@
     // Da telefono la barra delle tab scorre: tengo visibile quella attiva
     const onTab = app.querySelector('.tabs button.on'); const tabsEl = app.querySelector('.tabs');
     if (onTab && tabsEl && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = Math.max(0, onTab.offsetLeft - (tabsEl.clientWidth - onTab.offsetWidth) / 2);
-    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { clearInterval(timerPoll); tab = b.dataset.t; localStorage.setItem('adminTab', tab); render(); });
+    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { clearInterval(timerPoll); tab = b.dataset.t; localStorage.setItem('adminTab', tab); history.replaceState(null, '', '#' + tab); render(); });
     ({ tavoli: renderTables, invitati: renderGuests, setup: renderSetup, regole: renderRules, programma: renderProgram, timer: renderTimer, domande: renderQuestions, foto: renderPhotos, log: renderLog })[tab]();
   }
 
