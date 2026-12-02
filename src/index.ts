@@ -189,7 +189,7 @@ app.get('/api/program', async c => {
 // ---------------------------------------------------------------- Timer per lo speaker
 // Stato condiviso tra lo schermo (/timer) e il telecomando (admin). mode 'agenda' = segue il programma;
 // 'manual' = conto alla rovescia impostato dall'admin (slot scelto, durata, avvio/pausa).
-interface TimerState { mode: 'agenda' | 'manual'; slotIndex?: number; title?: string; durationSec?: number; startedAt?: number; paused?: boolean; pausedRemaining?: number; warnMin: number; message?: string; anchorAt?: number; reloadAt?: number; updatedAt: number }
+interface TimerState { mode: 'agenda' | 'manual'; slotIndex?: number; title?: string; durationSec?: number; startedAt?: number; paused?: boolean; pausedRemaining?: number; warnMin: number; message?: string; anchorAt?: number; reloadAt?: number; sound?: { kind: 'soft' | 'hard'; at: number }; updatedAt: number }
 const DEFAULT_TIMER: TimerState = { mode: 'agenda', warnMin: 5, updatedAt: 0 };
 async function getTimer(db: D1Database): Promise<TimerState> {
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'timer'").first<{ value: string }>();
@@ -1014,6 +1014,7 @@ admin.put('/timer', async c => {
     message: b.message !== undefined ? String(b.message).slice(0, 160) : cur.message,
     anchorAt: Number.isFinite(b.anchorAt) ? Number(b.anchorAt) : (cur.anchorAt || 0),
     reloadAt: Number.isFinite(b.reloadAt) ? Number(b.reloadAt) : (cur.reloadAt || 0),
+    sound: b.sound && (b.sound.kind === 'soft' || b.sound.kind === 'hard') && Number.isFinite(b.sound.at) ? { kind: b.sound.kind, at: Number(b.sound.at) } : cur.sound,
     updatedAt: Date.now(),
   };
   await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('timer', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(next)).run();

@@ -334,6 +334,8 @@
           <button class="btn small secondary" id="tReset">↺ Riparti da capo</button>
           <button class="btn small secondary" id="tMinus">−1 min</button>
           <button class="btn small secondary" id="tPlus">+1 min</button>
+          <button class="btn small secondary" id="tSoft" title="Campanello gentile sul PC in sala">🔔 Suono soft</button>
+          <button class="btn small secondary" id="tHard" title="Cicalino deciso + lampo sullo schermo">🚨 Suono deciso</button>
         </div>
         <div class="tblock"><label for="tSlot">Avvia uno slot dell’agenda</label>
           <div class="tline"><select id="tSlot">${program.map((sl, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${sl.track === 'leadership' ? 'L · ' : ''}${sl.day.slice(8)}/${sl.day.slice(5, 7)} ${sl.start}–${sl.end} · ${esc(sl.title)}</option>`).join('')}</select><button class="btn small" id="tStartSlot">▶ Avvia</button></div></div>
@@ -344,7 +346,7 @@
         <div class="tblock"><label for="tWarn">Giallo quando mancano</label>
           <div class="tline"><span class="tnum"><input type="number" id="tWarn" min="0" max="60" value="${state.warnMin ?? 5}"> min</span><button class="btn small secondary" id="tWarnSave">Salva</button></div></div>
         <div class="tblock"><label>Schermo in sala</label>
-          <div class="tline"><button class="btn small secondary" id="tReload">⟳ Ricarica schermo</button><span class="muted" style="font-size:13px">Forza il refresh della pagina /timer sul PC (entro 2 secondi), utile dopo un aggiornamento.</span></div></div>
+          <div class="tline"><button class="btn small secondary" id="tReload">⟳ Ricarica schermo</button><span class="muted" style="font-size:13px">Forza il refresh della pagina /timer sul PC (entro 2 secondi), utile dopo un aggiornamento. Per i suoni: sul PC alza il volume e clicca una volta sulla pagina del timer (il browser sblocca l'audio solo dopo un clic; finché è bloccato lo schermo mostra un avviso in alto).</span></div></div>
       </div>`;
     // Anteprima: l'iframe è sempre 1280×720 e viene scalato alla larghezza disponibile (anche su telefono).
     const fitPreview = () => { const box = $('.tpreview'); if (!box) return; const w = box.clientWidth; box.style.height = Math.round(w * 9 / 16) + 'px'; const f = box.querySelector('iframe'); if (f) f.style.transform = `scale(${w / 1280})`; };
@@ -382,6 +384,8 @@
     $('#tWarnSave').onclick = () => put({ warnMin: Number($('#tWarn').value) });
     $('#tMsgSave').onclick = () => put({ message: $('#tMsg').value.trim() });
     $('#tMsgClear').onclick = () => put({ message: '' });
+    $('#tSoft').onclick = async () => { await put({ sound: { kind: 'soft', at: Date.now() } }); toast('Campanello inviato allo schermo'); };
+    $('#tHard').onclick = async () => { await put({ sound: { kind: 'hard', at: Date.now() } }); toast('Cicalino inviato allo schermo'); };
     $('#tReload').onclick = async () => { await put({ reloadAt: Date.now() }); toast('Lo schermo si ricarica entro 2 secondi'); };
     const delayText = r => { const sl = state.mode === 'manual' ? (state.slotIndex != null ? program[state.slotIndex] : null) : (agendaIdx != null ? program[agendaIdx] : null); if (!sl || !sl.end || r == null) return ''; const d = Math.round((Date.now() + Math.max(r, 0) * 1000 - slotDate(sl.day, sl.end)) / 60000); return d > 0 ? ` · ritardo +${d} min` : d < 0 ? ` · anticipo ${-d} min` : ''; };
     const tick = () => { const r = remainingNow(); $('#tstatus').textContent = (state.mode === 'manual' ? `${state.title || ''} · ${r != null ? (r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)) : ''}${state.paused ? ' · in pausa' : ''}` : (agendaIdx != null ? `agenda · ${program[agendaIdx].title} · ${r <= 0 ? 'oltre di ' + fmt(-r) : 'mancano ' + fmt(r)}` : 'agenda · in attesa del primo slot della giornata')) + delayText(r); };
