@@ -308,7 +308,10 @@ const servePhoto = async (c: Context<App>, column: 'data' | 'thumb') => {
   const b = row.blob as any;
   const bytes: Uint8Array = b instanceof ArrayBuffer ? new Uint8Array(b) : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : Array.isArray(b) ? Uint8Array.from(b) : new Uint8Array(0);
   if (!bytes.length) return c.json({ error: 'not_found' }, 404);
-  return new Response(bytes, { headers: { 'content-type': row.mime || 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable', 'content-length': String(bytes.length) } });
+  const headers: Record<string, string> = { 'content-type': row.mime || 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable', 'content-length': String(bytes.length) };
+  // ?download=1 → il browser salva il file invece di aprirlo (pulsante "Scarica" nella galleria)
+  if (c.req.query('download')) headers['content-disposition'] = `attachment; filename="partner-meeting-2026-foto-${String(id).padStart(4, '0')}.jpg"`;
+  return new Response(bytes, { headers });
 };
 app.get('/api/photos/:id/full', c => servePhoto(c, 'data'));
 app.get('/api/photos/:id/thumb', c => servePhoto(c, 'thumb'));
