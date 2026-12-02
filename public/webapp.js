@@ -12,7 +12,7 @@
       qaIntro: 'Hai una domanda per i relatori o per l’organizzazione? Scrivila qui: lo staff la legge e, se utile a tutti, la pubblica con la risposta.',
       pendingApproval: 'In attesa di approvazione: la vedi solo tu', deleteQ: 'Elimina', deletedQ: 'Domanda eliminata',
       yourName: 'Il tuo nome', question: 'La tua domanda…', send: 'Invia', sent: 'Domanda inviata! La vedrai pubblicata appena lo staff la approva.', answered: 'Risposta', pending: 'in attesa', noQa: 'Nessuna domanda ancora: rompi il ghiaccio tu.',
-      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, deletePhoto: 'Elimina la mia foto', deletedPhoto: 'Foto eliminata', zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
+      photosIntro: 'Carica le tue foto dell’evento e sfoglia quelle di tutti.', upload: 'Carica foto', uploading: 'Caricamento…', uploadingHq: 'invio dell’originale in alta risoluzione…', downloadAll: n => `Scarica tutte le foto (${n})`, deletePhoto: 'Elimina la mia foto', deletedPhoto: 'Foto eliminata', downloadOne: 'Scarica questa foto', zipping: (a, b) => `Preparo l’archivio: ${a} di ${b}…`, zipReady: 'Archivio pronto', zipFail: 'Download non riuscito, riprova con una connessione migliore.', uploaded: n => `${n} foto caricate`, noPhotos: 'Ancora nessuna foto: fai tu la prima!', by: 'di', close: 'Chiudi',
       error: 'Qualcosa è andato storto, riprova.', tooMany: 'Hai raggiunto il limite per ora, riprova più tardi.' },
     fr: { live: 'Live', table: 'Ma table', qa: 'Questions', photos: 'Photos', info: 'Infos',
       types: { marker: '', sessione: '', workshop: 'Atelier', qa: 'Q&R', pausa: 'Pause', serale: 'Soirée', facoltativo: 'Facultatif' },
@@ -25,7 +25,7 @@
       qaIntro: 'Une question pour les intervenants ou l’organisation ? Écris-la ici : le staff la lit et, si elle est utile à tous, la publie avec la réponse.',
       pendingApproval: 'En attente d’approbation : toi seul la vois', deleteQ: 'Supprimer', deletedQ: 'Question supprimée',
       yourName: 'Ton nom', question: 'Ta question…', send: 'Envoyer', sent: 'Question envoyée ! Elle sera publiée dès que le staff l’aura approuvée.', answered: 'Réponse', pending: 'en attente', noQa: 'Pas encore de question : brise la glace !',
-      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, deletePhoto: 'Supprimer ma photo', deletedPhoto: 'Photo supprimée', zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
+      photosIntro: 'Partage tes photos de l’événement et parcours celles de tout le monde.', upload: 'Ajouter des photos', uploading: 'Envoi…', uploadingHq: 'envoi de l’original en haute résolution…', downloadAll: n => `Télécharger toutes les photos (${n})`, deletePhoto: 'Supprimer ma photo', deletedPhoto: 'Photo supprimée', downloadOne: 'Télécharger cette photo', zipping: (a, b) => `Préparation de l’archive : ${a} sur ${b}…`, zipReady: 'Archive prête', zipFail: 'Téléchargement échoué, réessaie avec une meilleure connexion.', uploaded: n => `${n} photos envoyées`, noPhotos: 'Pas encore de photo : fais la première !', by: 'de', close: 'Fermer',
       error: 'Quelque chose a cloché, réessaie.', tooMany: 'Limite atteinte pour le moment, réessaie plus tard.' },
   };
   let lang = localStorage.getItem('lang') || ((navigator.language || 'it').toLowerCase().startsWith('fr') ? 'fr' : 'it');
@@ -160,7 +160,7 @@
       <label class="btn" for="phFile">📷 ${t('upload')}</label><input type="file" id="phFile" accept="image/*" multiple style="display:none"><p class="muted" id="phMsg"></p>
       ${list.length ? `<button class="btn secondary" id="phZip">⬇ ${t('downloadAll')(list.length)}</button><p class="muted" id="zipMsg" style="margin-top:8px"></p>` : ''}</div>
       <div class="gallery">${list.length ? list.map(p => `<a class="ph ${p.mine ? 'mine' : ''}" href="#" data-id="${p.id}" title="${esc(p.author)}"><img loading="lazy" src="/api/photos/${p.id}/thumb" alt=""><span>${p.mine ? '● ' : ''}${esc(p.author)}</span></a>`).join('') : `<p class="muted">${t('noPhotos')}</p>`}</div>
-      <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><div class="row"><button class="btn small secondary" id="lbClose">${t('close')}</button><button class="btn small hidden" id="lbDel">🗑 ${t('deletePhoto')}</button></div></div>`;
+      <div class="lightbox hidden" id="lb"><img id="lbImg" alt=""><div class="lbmeta" id="lbMeta"></div><div class="row"><button class="btn small secondary" id="lbClose">${t('close')}</button><a class="btn small" id="lbDown" href="#" download>⬇ ${t('downloadOne')}</a><button class="btn small hidden" id="lbDel">🗑 ${t('deletePhoto')}</button></div></div>`;
     $('#phFile').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const author = me ? '' : ($('#phName')?.value || '').trim(); if (!me) localStorage.setItem('qaName', author);
@@ -201,7 +201,7 @@
       zipBtn.disabled = false;
     };
     let current = null;
-    app.querySelectorAll('.ph').forEach(a => a.onclick = ev => { ev.preventDefault(); const p = list.find(x => String(x.id) === a.dataset.id); current = p; $('#lbImg').src = `/api/photos/${p.id}/full`; $('#lbMeta').textContent = `${p.author} · ${p.created_at.slice(11, 16)}`; $('#lbDel').classList.toggle('hidden', !p.mine); $('#lb').classList.remove('hidden'); });
+    app.querySelectorAll('.ph').forEach(a => a.onclick = ev => { ev.preventDefault(); const p = list.find(x => String(x.id) === a.dataset.id); current = p; $('#lbImg').src = `/api/photos/${p.id}/full`; const dl = $('#lbDown'); dl.href = `/api/photos/${p.id}/full?download=1`; dl.setAttribute('download', `partner-meeting-2026-foto-${String(p.id).padStart(4, '0')}.jpg`); $('#lbMeta').textContent = `${p.author} · ${p.created_at.slice(11, 16)}`; $('#lbDel').classList.toggle('hidden', !p.mine); $('#lb').classList.remove('hidden'); });
     $('#lbDel').onclick = async () => { if (!current || !confirm(t('deletePhoto') + '?')) return; try { await api(`/api/photos/${current.id}`, { method: 'DELETE' }); $('#lb').classList.add('hidden'); renderPhotos(); } catch (e) { alert(t('error')); } };
     $('#lbClose').onclick = () => $('#lb').classList.add('hidden'); $('#lb').onclick = e => { if (e.target.id === 'lb') $('#lb').classList.add('hidden'); };
   }
