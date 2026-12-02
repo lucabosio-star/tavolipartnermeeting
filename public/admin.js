@@ -73,13 +73,59 @@
   const tlabelById = id => { const t = S.tables.find(x => x.id === id); return t ? tlabel(t) : `tavolo ${id}`; };
   const tableOptions = (sel) => `<option value="">— nessuno —</option>` + S.tables.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${tlabel(t)}</option>`).join('');
 
+  // Eccezioni alle regole nello stato attuale, con la mossa che le risolve (un tocco). Le voci "soft" sono
+  // situazioni che gli arrivi successivi dovrebbero sistemare da sole (es. esterno solo con colleghi ancora da giocare).
+  function tableIssues(byTable) {
+    const minExt = Number(S.settings.min_external) || 0, buddies = S.settings.buddies !== '0';
+    const T = id => S.tables.find(t => t.id === id); const free = t => t.capacity - (byTable.get(t.id) || []).length;
+    const name = g => `${esc(g.firstName)} ${esc(g.lastName)}`;
+    const seated = S.guests.filter(g => g.tableId != null); const items = [];
+    for (const g of seated) if (g.facilitatorTableId != null && g.tableId !== g.facilitatorTableId)
+      items.push({ text: `★ ${name(g)} è facilitatore di ${tlabelById(g.facilitatorTableId)} ma siede a ${tlabelById(g.tableId)}`, actions: [{ label: `Sposta a ${tlabelById(g.facilitatorTableId)}`, gid: g.id, tid: g.facilitatorTableId }] });
+    for (const gr of S.together || []) {
+      const mem = (gr.members || []).map(id => S.guests.find(g => g.id === id)).filter(g => g && g.tableId != null);
+      const tabs = [...new Set(mem.map(g => g.tableId))]; if (tabs.length < 2) continue;
+      const facM = mem.find(g => g.facilitatorTableId != null && g.facilitatorTableId === g.tableId);
+      const target = facM ? facM.tableId : tabs.sort((a, b) => mem.filter(g => g.tableId === b).length - mem.filter(g => g.tableId === a).length)[0];
+      const movers = mem.filter(g => g.tableId !== target && g.facilitatorTableId == null);
+      items.push({ text: `Gruppo “${esc(gr.name || '')}” diviso: ${mem.map(g => `${esc(g.lastName)} (${tlabelById(g.tableId)})`).join(', ')}`, actions: movers.map(g => ({ label: `Sposta ${esc(g.lastName)} a ${tlabelById(target)}${free(T(target)) < 1 ? ' (pieno)' : ''}`, gid: g.id, tid: target })) });
+    }
+    if (buddies) for (const t of S.tables) {
+      const list = byTable.get(t.id) || [];
+      for (const g of list) {
+        if (g.internal || g.togetherId != null || !g.groupKey) continue;
+        if (list.filter(x => x.groupKey === g.groupKey && x.togetherId == null).length !== 1) continue;
+        const elsewhere = seated.filter(x => x.groupKey === g.groupKey && x.togetherId == null && x.tableId !== t.id);
+        const pending = S.guests.filter(x => x.tableId == null && x.groupKey === g.groupKey && x.togetherId == null).length;
+        if (!elsewhere.length && !pending) continue;                       // unico della sua azienda presente: nulla da fare
+        const cand = [...new Set(elsewhere.map(x => x.tableId))].map(id => ({ t: T(id), n: elsewhere.filter(x => x.tableId === id).length })).sort((a, b) => (a.n === 1 ? 0 : 1) - (b.n === 1 ? 0 : 1) || free(b.t) - free(a.t));
+        const actions = [];
+        for (const c of cand.slice(0, 2)) {
+          if (free(c.t) > 0) actions.push({ label: `Sposta ${esc(g.lastName)} a ${tlabel(c.t)} (${c.n} collegh${c.n > 1 ? 'i' : 'a/o'})`, gid: g.id, tid: c.t.id });
+          else if (c.n === 1 && free(t) > 0) { const coll = elsewhere.find(x => x.tableId === c.t.id); actions.push({ label: `Porta qui ${esc(coll.lastName)} da ${tlabel(c.t)}`, gid: coll.id, tid: t.id }); }
+        }
+        items.push({ soft: pending > 0 && !elsewhere.length, text: `${name(g)} (${esc(g.company)}) è l'unico della sua azienda a ${tlabel(t)}${pending ? ` · ${pending} collegh${pending > 1 ? 'i' : 'a/o'} ancora da giocare` : ''}${!actions.length && elsewhere.length ? ' · i tavoli dei colleghi sono pieni: serve uno scambio a mano' : ''}`, actions });
+      }
+    }
+    if (minExt > 0) for (const t of S.tables) {
+      const list = byTable.get(t.id) || []; const ext = list.filter(g => !g.internal).length;
+      if (list.length && ext < minExt && free(t) <= minExt - ext) items.push({ soft: free(t) > 0, text: `${tlabel(t)} ha ${ext} estern${ext === 1 ? 'o' : 'i'} su ${list.length} seduti e ${free(t)} post${free(t) === 1 ? 'o libero' : 'i liberi'}: ${free(t) > 0 ? 'i posti restanti sono riservati agli esterni' : 'sotto il minimo di ' + minExt}`, actions: [] });
+    }
+    for (const t of S.tables) if ((byTable.get(t.id) || []).length > t.capacity) items.push({ text: `${tlabel(t)} è oltre la capienza: ${(byTable.get(t.id) || []).length}/${t.capacity}`, actions: [] });
+    return items;
+  }
   function renderTables() {
     const byTable = new Map(S.tables.map(t => [t.id, []]));
     const waiting = [];
     for (const g of S.guests) { if (g.tableId != null) byTable.get(g.tableId)?.push(g); else if (g.done) waiting.push(g); }
     const dimLbl = v => v == null ? '' : S.dimensions.map((d, i) => `${v[i] >= 0 ? d.high : d.low}`).join(' · ');
+    const issues = tableIssues(byTable); const hard = issues.filter(i => !i.soft).length;
+    const pendingN = S.guests.filter(g => g.tableId == null).length;
     $('#panel').innerHTML = `
       ${waiting.length ? `<div class="card danger"><b>In attesa di un posto (${waiting.length})</b>: ${waiting.map(g => `${esc(g.firstName)} ${esc(g.lastName)} <select data-move="${g.id}">${tableOptions(null)}</select>`).join(' · ')}</div>` : ''}
+      <div class="card ${hard ? 'danger' : ''}" style="padding:12px 14px"><b>Da sistemare: ${hard ? hard + (issues.length > hard ? ` (+${issues.length - hard} in attesa degli arrivi)` : '') : 'niente'}</b> <span class="muted" style="font-size:12px">· ${S.guests.length - pendingN} seduti, ${pendingN} ancora da giocare, ${S.tables.reduce((a, t) => a + t.capacity, 0) - S.guests.length} post${S.tables.reduce((a, t) => a + t.capacity, 0) - S.guests.length === 1 ? 'o' : 'i'} di margine</span>
+        ${issues.length ? `<ul class="issues">${issues.map(i => `<li class="${i.soft ? 'muted' : ''}">${i.text}${i.actions.map(a => ` <button class="btn small secondary" data-fix="${a.gid}:${a.tid}">${a.label}</button>`).join('')}</li>`).join('')}</ul>` : '<span class="muted" style="font-size:12px">Tutte le regole sono rispettate con chi è seduto finora.</span>'}
+      </div>
       <div class="grid">${S.tables.map(t => {
         const list = (byTable.get(t.id) || []).sort((a, b) => (b.facilitatorTableId === t.id) - (a.facilitatorTableId === t.id) || a.lastName.localeCompare(b.lastName));
         const full = list.length >= t.capacity;
@@ -99,6 +145,7 @@
       ${!S.tables.length ? '<p class="muted">Nessun tavolo: vai in Setup.</p>' : '<p class="muted">Tocca un nome per spostarlo a un altro tavolo o azzerarne il quiz (↺): la persona potrà rifare il test.</p>'}`;
     const p = $('#panel');
     p.querySelectorAll('select[data-move]').forEach(s => s.onchange = () => move(Number(s.dataset.move), s.value ? Number(s.value) : null));
+    p.querySelectorAll('button[data-fix]').forEach(b => b.onclick = () => { const [gid, tid] = b.dataset.fix.split(':').map(Number); move(gid, tid); });
     p.querySelectorAll('.person').forEach(el => el.onclick = () => { const a = p.querySelector(`[data-actions="${el.dataset.person}"]`); const open = !a.classList.contains('hidden'); p.querySelectorAll('.actions').forEach(x => x.classList.add('hidden')); if (!open) a.classList.remove('hidden'); });
     p.querySelectorAll('button[data-reset]').forEach(b => b.onclick = async () => {
       const g = S.guests.find(x => x.id === Number(b.dataset.reset));

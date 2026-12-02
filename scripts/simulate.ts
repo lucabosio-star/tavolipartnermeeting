@@ -52,12 +52,13 @@ function runRebalance(present: any[]): Outcome {
 }
 // ---------- Scenario B: arrivi uno alla volta in ordine casuale (facilitatori prima), come fa il server
 let trace: Record<number, string[]> = {};
-function runOnline(present: any[]): Outcome {
+function runOnline(present: any[], fromCurrent = false): Outcome {
   trace = {};
-  const state: TableState[] = tables.map(t => ({ id: t.id, capacity: t.capacity, seed: null, occupants: [] }));
+  const state: TableState[] = tables.map(t => ({ id: t.id, capacity: t.capacity, seed: fromCurrent ? ((st.tables.find((x: any) => x.id === t.id) || {}).seed ?? null) : null, occupants: [] }));
   const byId = new Map(state.map(t => [t.id, t]));
   const seat = new Map<number, number>();
-  const order = [...present].sort(() => Math.random() - 0.5).sort((a, b) => Number(a.facilitatorTableId == null) - Number(b.facilitatorTableId == null));
+  if (fromCurrent) for (const g of present) if (g.tableId != null) { const t = byId.get(g.tableId); if (t) { t.occupants.push({ vector: g.vector || [0, 0, 0, 0, 0], group: g.groupKey, gender: g.gender, internal: isInt(g), together: g.togetherId }); seat.set(g.id, g.tableId); } }
+  const order = [...present].filter(g => !seat.has(g.id)).sort(() => Math.random() - 0.5).sort((a, b) => Number(a.facilitatorTableId == null) - Number(b.facilitatorTableId == null));
   for (const g of order) {
     const vector = randomVector(); const w = baseW();
     const unassigned = present.filter(x => !seat.has(x.id) && x.id !== g.id);
@@ -116,3 +117,11 @@ scenario('A · Ricalcolo globale, tutti presenti', runRebalance, 0);
 scenario('A · Ricalcolo globale, 8% di assenti', runRebalance, 0.08);
 scenario('B · Arrivi uno alla volta, tutti presenti', runOnline, 0);
 scenario('B · Arrivi uno alla volta, 8% di assenti', runOnline, 0.08);
+// ---------- Scenario C: si parte da chi è GIÀ seduto adesso (stato reale) e arrivano solo i mancanti
+const seatedNow = guests.filter(g => g.tableId != null).length;
+if (seatedNow) {
+  const fromNow = (p: any[]) => runOnline(p.filter(g => g.tableId != null || true), true);
+  console.log(`\n--- Stato attuale: ${seatedNow} già seduti, ${guests.length - seatedNow} da far arrivare ---`);
+  scenario('C · Da adesso, arrivano tutti i mancanti', fromNow, 0);
+  scenario('C · Da adesso, 8% dei mancanti non viene', p => runOnline(p, true), 0.08);
+}
