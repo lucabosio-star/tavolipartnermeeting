@@ -284,8 +284,10 @@ app.delete('/api/questions/:id', async c => {
 // ---------------------------------------------------------------- Foto (archiviate nel database, ridimensionate dal telefono)
 const MAX_PHOTO = 1_800_000, MAX_THUMB = 200_000;
 app.get('/api/photos', async c => {
-  const g = await guestFromCookie(c); const tok = qaToken(c);
-  const { results } = await c.env.DB.prepare('SELECT id, author, width, height, size, created_at, guest_id, owner_token FROM photos WHERE hidden = 0 ORDER BY id DESC LIMIT 500').all<any>();
+  const g = await guestFromCookie(c); let tok = qaToken(c);
+  // Il token anonimo viene assegnato prima del primo caricamento: con più upload in parallelo nascerebbero token diversi
+  if (!tok) { tok = randomToken(); setCookie(c, QA_COOKIE, tok, cookieOpts(c, 60 * 60 * 24 * 365)); }
+  const { results } = await c.env.DB.prepare('SELECT id, author, width, height, size, created_at, guest_id, owner_token FROM photos WHERE hidden = 0 ORDER BY id DESC LIMIT 5000').all<any>();
   return c.json(results.map(p => ({ id: p.id, author: p.author, width: p.width, height: p.height, size: p.size, created_at: p.created_at,
     mine: (g && p.guest_id === g.id) || (tok && p.owner_token === tok) ? 1 : 0 })));
 });
@@ -293,24 +295,40 @@ app.get('/api/photos', async c => {
 app.delete('/api/photos/:id', async c => {
   const id = Number(c.req.param('id'));
   const g = await guestFromCookie(c); const tok = qaToken(c);
-  const row = await c.env.DB.prepare('SELECT id, original_key FROM photos WHERE id = ? AND ((guest_id IS NOT NULL AND guest_id = ?) OR (owner_token IS NOT NULL AND owner_token = ?))').bind(id, g?.id ?? null, tok).first<{ id: number; original_key: string | null }>();
+  const row = await c.env.DB.prepare('SELECT id, original_key, web_key, thumb_key FROM photos WHERE id = ? AND ((guest_id IS NOT NULL AND guest_id = ?) OR (owner_token IS NOT NULL AND owner_token = ?))').bind(id, g?.id ?? null, tok).first<PhotoKeys & { id: number }>();
   if (!row) return c.json({ error: 'forbidden' }, 403);
-  if (row.original_key && c.env.PHOTOS) await c.env.PHOTOS.delete(row.original_key).catch(() => {});
+  await deleteR2(c, [row]);
   await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
   await log(c.env.DB, 'photo_delete_own', g?.id ?? null, { id });
   return c.json({ ok: true });
 });
+type PhotoKeys = { original_key: string | null; web_key: string | null; thumb_key: string | null };
+/** Elimina da R2 tutti i file collegati alle foto (originale, versione web, anteprima). */
+const deleteR2 = async (c: Context<App>, rows: PhotoKeys[]) => {
+  if (!c.env.PHOTOS) return;
+  const keys = rows.flatMap(r => [r.original_key, r.web_key, r.thumb_key]).filter((k): k is string => !!k);
+  for (let i = 0; i < keys.length; i += 500) await c.env.PHOTOS.delete(keys.slice(i, i + 500)).catch(() => {});
+};
 const servePhoto = async (c: Context<App>, column: 'data' | 'thumb') => {
   const id = Number(c.req.param('id'));
-  const row = await c.env.DB.prepare(`SELECT ${column} AS blob, mime, hidden FROM photos WHERE id = ?`).bind(id).first<{ blob: unknown; mime: string; hidden: number }>();
-  if (!row || !row.blob) return c.json({ error: 'not_found' }, 404);
-  // D1 può restituire il BLOB come ArrayBuffer oppure come array di numeri: normalizziamo in byte veri.
-  const b = row.blob as any;
-  const bytes: Uint8Array = b instanceof ArrayBuffer ? new Uint8Array(b) : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : Array.isArray(b) ? Uint8Array.from(b) : new Uint8Array(0);
-  if (!bytes.length) return c.json({ error: 'not_found' }, 404);
-  const headers: Record<string, string> = { 'content-type': row.mime || 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable', 'content-length': String(bytes.length) };
+  const row = await c.env.DB.prepare(`SELECT web_key, thumb_key, mime, (${column} IS NOT NULL AND length(${column}) > 0) AS has_blob FROM photos WHERE id = ?`).bind(id).first<{ web_key: string | null; thumb_key: string | null; mime: string; has_blob: number }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  const headers: Record<string, string> = { 'content-type': row.mime || 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' };
   // ?download=1 → il browser salva il file invece di aprirlo (pulsante "Scarica" nella galleria)
   if (c.req.query('download')) headers['content-disposition'] = `attachment; filename="partner-meeting-2026-foto-${String(id).padStart(4, '0')}.jpg"`;
+  // 1) R2 (foto caricate dopo il passaggio a R2). Se manca l'anteprima si serve la versione web.
+  const key = column === 'thumb' ? (row.thumb_key || row.web_key) : row.web_key;
+  if (key && c.env.PHOTOS) {
+    const obj = await c.env.PHOTOS.get(key);
+    if (obj) { headers['content-length'] = String(obj.size); return new Response(obj.body, { headers }); }
+  }
+  // 2) D1 (foto storiche). D1 può restituire il BLOB come ArrayBuffer oppure come array di numeri: normalizziamo.
+  const col = column === 'thumb' && !row.has_blob ? 'data' : column;
+  const rb = await c.env.DB.prepare(`SELECT ${col} AS blob FROM photos WHERE id = ?`).bind(id).first<{ blob: unknown }>();
+  const b = rb?.blob as any;
+  const bytes: Uint8Array = !b ? new Uint8Array(0) : b instanceof ArrayBuffer ? new Uint8Array(b) : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : Array.isArray(b) ? Uint8Array.from(b) : new Uint8Array(0);
+  if (!bytes.length) return c.json({ error: 'not_found' }, 404);
+  headers['content-length'] = String(bytes.length);
   return new Response(bytes, { headers });
 };
 app.get('/api/photos/:id/full', c => servePhoto(c, 'data'));
@@ -323,16 +341,25 @@ app.post('/api/photos', async c => {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return c.json({ error: 'unsupported_type' }, 415);
   if (file.size > MAX_PHOTO) return c.json({ error: 'too_large', max: MAX_PHOTO }, 413);
   const who = await guestIdentity(c, typeof form['author'] === 'string' ? form['author'] : '');
-  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE guest_id IS NOT NULL AND guest_id = ? AND created_at >= datetime('now', '-1 hour')").bind(who.guestId).first<{ n: number }>();
-  if ((recent?.n ?? 0) >= 60) return c.json({ error: 'too_many' }, 429);
+  let tok = qaToken(c);
+  if (!tok) { tok = randomToken(); setCookie(c, QA_COOKIE, tok, cookieOpts(c, 60 * 60 * 24 * 365)); }
+  // Tetto anti-abuso per persona (o per telefono anonimo): largo, perché dopo l'evento si caricano rullini interi
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE ((guest_id IS NOT NULL AND guest_id = ?) OR owner_token = ?) AND created_at >= datetime('now', '-1 hour')").bind(who.guestId, tok).first<{ n: number }>();
+  if ((recent?.n ?? 0) >= 400) return c.json({ error: 'too_many' }, 429);
   const data = await file.arrayBuffer();
   const th = thumb instanceof File && thumb.size <= MAX_THUMB ? await thumb.arrayBuffer() : null;
   const w = Number(form['width']) || null, h = Number(form['height']) || null;
-  let tok = qaToken(c);
-  if (!tok) { tok = randomToken(); setCookie(c, QA_COOKIE, tok, cookieOpts(c, 60 * 60 * 24 * 30)); }
-  const r = await c.env.DB.prepare('INSERT INTO photos (guest_id, author, mime, size, width, height, data, thumb, owner_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(who.guestId, who.author || 'Ospite', file.type, file.size, w, h, data, th, tok).run();
-  await log(c.env.DB, 'photo', who.guestId, { id: r.meta.last_row_id, size: file.size });
+  let webKey: string | null = null, thumbKey: string | null = null;
+  if (c.env.PHOTOS) {
+    // Su R2: il database tiene solo i metadati, così non si riempie con centinaia di foto
+    const base = randomToken().slice(0, 24);
+    webKey = `web/${base}.jpg`; thumbKey = th ? `thumb/${base}.jpg` : null;
+    await c.env.PHOTOS.put(webKey, data, { httpMetadata: { contentType: file.type } });
+    if (th && thumbKey) await c.env.PHOTOS.put(thumbKey, th, { httpMetadata: { contentType: 'image/jpeg' } });
+  }
+  const r = await c.env.DB.prepare('INSERT INTO photos (guest_id, author, mime, size, width, height, data, thumb, owner_token, web_key, thumb_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(who.guestId, who.author || 'Ospite', file.type, file.size, w, h, webKey ? new Uint8Array(0) : data, webKey ? null : th, tok, webKey, thumbKey).run();
+  await log(c.env.DB, 'photo', who.guestId, { id: r.meta.last_row_id, size: file.size, r2: !!webKey });
   return c.json({ id: r.meta.last_row_id });
 });
 
@@ -341,13 +368,14 @@ const MAX_ORIGINAL = 30_000_000;
 app.post('/api/photos/:id/original', async c => {
   if (!c.env.PHOTOS) return c.json({ error: 'originals_disabled' }, 404);
   const id = Number(c.req.param('id'));
-  const row = await c.env.DB.prepare('SELECT id, guest_id, created_at, original_key FROM photos WHERE id = ?').bind(id).first<{ id: number; guest_id: number | null; created_at: string; original_key: string | null }>();
+  const row = await c.env.DB.prepare('SELECT id, guest_id, owner_token, created_at, original_key FROM photos WHERE id = ?').bind(id).first<{ id: number; guest_id: number | null; owner_token: string | null; created_at: string; original_key: string | null }>();
   if (!row) return c.json({ error: 'not_found' }, 404);
   if (row.original_key) return c.json({ ok: true, already: true });
-  // Solo chi ha caricato la foto (stesso telefono) e solo entro un'ora dal caricamento.
-  const g = await guestFromCookie(c);
-  const ageOk = Date.now() - new Date(row.created_at.replace(' ', 'T') + 'Z').getTime() < 3600_000;
-  if (!ageOk || (row.guest_id != null && g?.id !== row.guest_id)) return c.json({ error: 'forbidden' }, 403);
+  // Solo chi ha caricato la foto (stesso ospite o stesso telefono) e solo entro 6 ore dal caricamento.
+  const g = await guestFromCookie(c); const tok = qaToken(c);
+  const ageOk = Date.now() - new Date(row.created_at.replace(' ', 'T') + 'Z').getTime() < 6 * 3600_000;
+  const owner = (row.guest_id != null && g?.id === row.guest_id) || (!!row.owner_token && row.owner_token === tok);
+  if (!ageOk || !owner) return c.json({ error: 'forbidden' }, 403);
   const len = Number(c.req.header('content-length') || 0);
   if (len > MAX_ORIGINAL) return c.json({ error: 'too_large' }, 413);
   const type = (c.req.header('content-type') || 'image/jpeg').split(';')[0];
@@ -1065,7 +1093,7 @@ admin.patch('/questions/:id', async c => {
 admin.delete('/questions/:id', async c => { await c.env.DB.prepare('DELETE FROM questions WHERE id = ?').bind(Number(c.req.param('id'))).run(); return c.json({ ok: true }); });
 
 // ---- Foto
-admin.get('/photos', async c => c.json({ originals: !!c.env.PHOTOS, photos: (await c.env.DB.prepare('SELECT id, guest_id, author, width, height, size, hidden, starred, original_key, original_size, created_at FROM photos ORDER BY id DESC LIMIT 1000').all()).results }));
+admin.get('/photos', async c => c.json({ originals: !!c.env.PHOTOS, photos: (await c.env.DB.prepare('SELECT id, guest_id, author, width, height, size, hidden, starred, original_key, original_size, created_at FROM photos ORDER BY id DESC LIMIT 5000').all()).results }));
 admin.patch('/photos/:id', async c => {
   const b = await c.req.json<{ hidden?: boolean; starred?: boolean }>().catch(() => ({} as any));
   const id = Number(c.req.param('id'));
@@ -1076,8 +1104,8 @@ admin.patch('/photos/:id', async c => {
 });
 admin.delete('/photos/:id', async c => {
   const id = Number(c.req.param('id'));
-  const row = await c.env.DB.prepare('SELECT original_key FROM photos WHERE id = ?').bind(id).first<{ original_key: string | null }>();
-  if (row?.original_key && c.env.PHOTOS) await c.env.PHOTOS.delete(row.original_key).catch(() => {});
+  const row = await c.env.DB.prepare('SELECT original_key, web_key, thumb_key FROM photos WHERE id = ?').bind(id).first<PhotoKeys>();
+  if (row) await deleteR2(c, [row]);
   await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
   return c.json({ ok: true });
 });
@@ -1087,8 +1115,8 @@ admin.post('/photos/delete', async c => {
   const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter((n: number) => Number.isInteger(n)).slice(0, 500);
   if (!ids.length) return c.json({ error: 'no_ids' }, 400);
   const ph = `(${ids.map(() => '?').join(',')})`;
-  const rows = (await c.env.DB.prepare(`SELECT id, original_key FROM photos WHERE id IN ${ph}`).bind(...ids).all<{ id: number; original_key: string | null }>()).results;
-  if (c.env.PHOTOS) for (const r of rows) if (r.original_key) await c.env.PHOTOS.delete(r.original_key).catch(() => {});
+  const rows = (await c.env.DB.prepare(`SELECT id, original_key, web_key, thumb_key FROM photos WHERE id IN ${ph}`).bind(...ids).all<PhotoKeys & { id: number }>()).results;
+  await deleteR2(c, rows);
   await c.env.DB.prepare(`DELETE FROM photos WHERE id IN ${ph}`).bind(...ids).run();
   await log(c.env.DB, 'admin_photos_delete', null, { count: rows.length });
   return c.json({ deleted: rows.length });
